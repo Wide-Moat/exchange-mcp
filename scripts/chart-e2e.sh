@@ -130,13 +130,17 @@ master_of() {
 
 install() {
   local wait=(--wait --timeout 240s)
+  local old=()
   [ -n "$known_bad" ] && wait=()  # its pods never turn ready: the old image has no /readyz on 9090
+  # The old image refuses an idle limit past 24 hours (0.2.2 made it 72): give it one it starts with, so
+  # its checks fail for what they test rather than for a value it predates.
+  [ -n "$known_bad" ] && old=(--set auth.password.refreshHours=12)
   timeout 300 helm upgrade --install "$rel" charts/exchange-mcp -n "$ns" "${wait[@]}" \
     --set image.repository="${image%:*}" --set image.tag="${image##*:}" --set image.pullPolicy=Never \
     --set publicUrl="https://$host" --set exchange.ewsUrl="https://$ews_host:8443/EWS/Exchange.asmx" \
     --set exchange.caBundle.configMap=ews-ca --set auth.password.loginDomain=corp.example \
     --set replicaCount="$replicas" --set "state.sentinel.hosts={$sentinels}" \
-    --set key.existingSecret="$secret" --set key.revision="$1" "${@:2}" >/dev/null
+    --set key.existingSecret="$secret" --set key.revision="$1" "${old[@]}" "${@:2}" >/dev/null
 }
 server_pods() {
   k -n "$ns" get pod -l app.kubernetes.io/instance="$rel" -o json \
