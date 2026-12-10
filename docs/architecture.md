@@ -68,7 +68,7 @@ POST /mcp  Authorization: Bearer <sealed access token>
 | `auth/password.py` | checks a password once with a cheap EWS call (`ResolveNames` on oneself), builds an NTLM transport per request | stores, logs or returns the password |
 | `auth/adfs.py` | authorization code + PKCE against AD FS, `private_key_jwt` client authentication, refresh | accepts a token AD FS did not issue for EWS |
 | `keys/` | one interface, `seal(kind, payload, ttl)` / `open(kind, blob)`, key ids, rotation | reads key material from the environment |
-| `oauth/` | metadata, registration (the `client_id` is a sealed registration), codes (5 min, used once across all replicas through `state/`), access (1 h), refresh (`adfs` 30 days, `password` 12 h) | a database |
+| `oauth/` | metadata, registration (the `client_id` is a sealed registration), codes (5 min, used once across all replicas through `state/`), access (1 h), refresh, sliding (`adfs` 30 days; `password` 72 h unused, 7 days after sign-in at most) | a database |
 | `state/` | one interface (`once`, `release`, `take_window`, `take_token`), in process or in Redis/Valkey; keys are HMACs; failures raise `StoreUnavailable` | a credential, a token or content |
 | `core/guard.py` | `user_confirmed is True`, the per-person bucket, recipient caps | lets a tool reach EWS before both pass |
 | `core/html.py` | outgoing pipeline (sanitise → `cid:` → inline CSS → validate) and the reader (HTML → text, hidden text dropped) | n/a |

@@ -175,6 +175,8 @@ spec:
               value: {{ .Values.auth.password.loginFormat | quote }}
             - name: EXCHANGE_MCP_REFRESH_HOURS
               value: {{ .Values.auth.password.refreshHours | quote }}
+            - name: EXCHANGE_MCP_SESSION_MAX_HOURS
+              value: {{ .Values.auth.password.sessionMaxHours | quote }}
             {{- with .Values.auth.password.loginAlso }}
             - name: EXCHANGE_MCP_LOGIN_ALSO
               value: {{ join "," . | quote }}

@@ -103,6 +103,7 @@ def build(
         store,
         public_url=settings.public_url,
         refresh_ttl=settings.refresh_hours * 3600,
+        session_max=settings.session_max_hours * 3600,
         renew=renew,
         client_hosts=settings.client_hosts,
     )

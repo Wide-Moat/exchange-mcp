@@ -62,13 +62,15 @@ class Provider:
         *,
         public_url: str,
         refresh_ttl: int,
+        session_max: int = 0,
         renew: Callable[[Credential], Awaitable[Credential]] | None = None,
         client_hosts: frozenset[str] = frozenset(),
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.sealer = sealer
         self.public_url = public_url.rstrip("/")
-        self._refresh_ttl = refresh_ttl
+        self._refresh_ttl = refresh_ttl  # idle: a session not refreshed for this long ends
+        self._session_max = session_max  # ceiling from sign-in however busy; 0: none
         self._renew = renew  # adfs: refresh the AD FS token inside the credential
         self._client_hosts = client_hosts
         self._clock = clock
@@ -194,23 +196,27 @@ class Provider:
     async def _issue(
         self, client_id: str, cred: Credential, scopes: list[str], resource: str | None, *, started: int
     ) -> OAuthToken:
-        """`started` is the sign-in time and never moves: refreshing renews the access token, not the session.
-        Every refresh token ends when the session ends, the sign-in time plus the refresh lifetime."""
-        session_left = int(started + self._refresh_ttl - self._clock())
+        """A session slides: each refresh token lives the idle limit from now, so a person who keeps working
+        stays signed in, and one who stops for longer than the idle limit signs in again. `started` is the
+        sign-in time and never moves; the ceiling, when set, counts from it whatever the activity."""
+        now = self._clock()
+        ceiling = started + self._session_max if self._session_max else None
+        session_left = int(self._refresh_ttl if ceiling is None else min(self._refresh_ttl, ceiling - now))
         if session_left <= 0:
-            raise TokenError(error="invalid_grant", error_description="the session has ended; sign in again")
+            raise TokenError(error="invalid_grant", error_description=self.ended("the session reached its limit"))
         body = {
             "client_id": client_id,
             "scopes": scopes,
             "resource": resource,
             "c": cred.to_payload(),
             "s0": started,
+            "se": ceiling,  # the access token carries the ceiling, so a tool can warn before it comes
         }
         access_ttl = ACCESS_TTL
         if cred.mode == "adfs":
             left = int(cred.access_exp - self._clock())
             if left <= 0:
-                raise TokenError(error="invalid_grant", error_description="the AD FS sign-in has ended; sign in again")
+                raise TokenError(error="invalid_grant", error_description=self.ended("the AD FS sign-in has ended"))
             access_ttl = min(ACCESS_TTL, left)  # never past the AD FS token it carries
         access_ttl = min(access_ttl, session_left)
         return OAuthToken(
@@ -240,7 +246,7 @@ class Provider:
         cred = Credential.from_payload(p["c"]) if p else None
         if p is None or cred is None or p["client_id"] != client.client_id:
             metrics.auth_refused("invalid_grant")
-            raise TokenError(error="invalid_grant", error_description="refresh token unknown or expired")
+            raise TokenError(error="invalid_grant", error_description=self.ended("the session has ended"))
         if cred.mode == "adfs" and self._renew is not None:
             cred = await self._renew(cred)  # raises TokenError when AD FS refuses: the person signs in again
         granted = [s for s in (scopes or p["scopes"]) if s in p["scopes"]]
@@ -248,6 +254,10 @@ class Provider:
         if not isinstance(started, int):  # a token from before the session limit: its own expiry bounds it
             started = int(p["exp"] - self._refresh_ttl)
         return await self._issue(client.client_id, cred, granted, p["resource"], started=started)
+
+    def ended(self, why: str) -> str:
+        """What a client may show the person when a session cannot go on: why, and where to sign in."""
+        return f"{why}; sign in again: connect Exchange again from your AI app ({self.public_url}/signin)"
 
     async def credential_of(self, access_token: str) -> Credential | None:
         p = await self.sealer.open("access", access_token)

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.2
+
+| Area | Changed |
+|---|---|
+| Paging | `list_messages` skipped mail while the person worked through it: the cursor held an offset, so marking a page read, moving it or deleting it moved the rest up by as many, and the next page stepped over them (35 unread, read ten at a time and marked read: 20 seen). The cursor now holds the time of the last message shown and the ids shown at that time; the next page is mail received at or before it, less those ids. A search is bounded by its day and cut to the time. A cursor from an older version is refused with "start the list again". The first page still says `total`; later pages do not |
+| Batches | `update_messages` answers per message: `done` (`id`, and `new_id` after a move), `failed` (`id`, `reason`), `next`. A move said only `ids`, so the model kept using old ids, which a move retires; a batch with one bad id said "applied N of M" and lost every new id. Nothing done is still an error |
+| Damaged ids | `bad_id`: an id Exchange cannot parse (cut or changed by the model) says to pass it exactly, apart from `not_found` (moved or deleted, find it again). Counted in `mcp_bad_ids` |
+| Session | slides: each refresh keeps the person signed in `EXCHANGE_MCP_REFRESH_HOURS` more (default 72, was a fixed 12 from sign-in; 1–168), up to `EXCHANGE_MCP_SESSION_MAX_HOURS` after sign-in (default 168 in `password`, 0 in `adfs`; 0 is no ceiling). Open WebUI drops a refused session silently, so the fixed 12 hours signed people out mid-work with no word. `get_connection` says how long a session lasts; in its last hour every answer says when it ends. A refused refresh names the next step |
+| Chart | `auth.password.refreshHours` 72, new `auth.password.sessionMaxHours` 168 |
+
 ## 0.2.1
 
 | Area | Changed |

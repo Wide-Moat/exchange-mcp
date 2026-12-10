@@ -45,11 +45,11 @@ def test_there_is_no_setting_that_turns_verification_off():
         assert "verify=False" not in src and "CERT_NONE" not in src
 
 
-def test_password_mode_refresh_is_capped():
-    with pytest.raises(ConfigError, match="1-24"):
-        Settings.from_env(base_env(REFRESH_HOURS="25"))
-    assert Settings.from_env(base_env()).refresh_hours == 12
-    assert Settings.from_env(base_env(REFRESH_HOURS="24")).refresh_hours == 24
+def test_password_mode_idle_limit_is_capped():
+    with pytest.raises(ConfigError, match="1-168"):
+        Settings.from_env(base_env(REFRESH_HOURS="169"))
+    assert Settings.from_env(base_env()).refresh_hours == 72
+    assert Settings.from_env(base_env(REFRESH_HOURS="168")).refresh_hours == 168
 
 
 def test_login_domain_matches_the_format():
@@ -152,3 +152,19 @@ def test_a_store_password_comes_from_a_closed_file_only(tmp_path):
         assert says in str(e.value)
     with pytest.raises(ConfigError):  # the environment never carries it
         Settings.from_env(base_env(STATE_PASSWORD="s3cret"))
+
+
+def test_a_session_survives_a_weekend_unused_and_ends_after_a_week_by_default():
+    s = Settings.from_env(base_env())
+    assert (s.refresh_hours, s.session_max_hours) == (72, 7 * 24)
+
+
+@pytest.mark.parametrize("value", ["-1", "71", "8785", "x"])
+def test_a_session_ceiling_shorter_than_the_idle_limit_or_absurd_is_refused(value):
+    with pytest.raises(ConfigError):
+        Settings.from_env(base_env(SESSION_MAX_HOURS=value))
+
+
+@pytest.mark.parametrize("value", ["0", "72", "720"])
+def test_a_session_ceiling_may_be_off_or_long(value):
+    assert Settings.from_env(base_env(SESSION_MAX_HOURS=value)).session_max_hours == int(value)

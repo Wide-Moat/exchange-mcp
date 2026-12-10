@@ -67,12 +67,26 @@ tokens is the normalised login, so one person has one identity whichever way the
 | A password opens more than mail | only an allowlist of EWS operations is sent; rules, forwarding, delegates and other mailboxes do not exist here | outside this server, a leaked password is a leaked account |
 | No second factor | n/a | none; this is the main reason `adfs` is preferred |
 | Guessing passwords, locking accounts | attempts limited per login (5 in 15 minutes) and per network (20); an unknown login and a wrong password answer alike | set the limit below the directory's lockout threshold |
-| A refresh token carries the password for a long time | a session lasts 12 hours from sign-in in `password` mode (24 at most) and 30 days in `adfs`; refreshing renews the access token, never the session; rotating the key ends all of them | none |
+| A refresh token carries the password for a long time | a session slides: each refresh lives 72 hours (`REFRESH_HOURS`, 1–168), so it ends after that long unused, and in any case 7 days after sign-in (`SESSION_MAX_HOURS`; 0 removes the ceiling, which only an operator who accepts a password token living as long as the person keeps working should set). In `adfs` AD FS bounds it. Rotating the key ends all of them | a refresh token copied while the person works lives until the ceiling |
 | A stolen token used elsewhere | tokens are sealed with AES-GCM and bound to kind, person, client, expiry and key id; without the key they are noise | a token stolen together with the key opens the password |
-| A token cannot be revoked one by one | nothing is stored, so there is nothing to strike out; the revocation endpoint is off rather than answering a false success | a stolen token works until it expires (access: 1 hour; refresh: 12 hours by default in `password` mode). Changing the password ends that person's tokens; rotating the key ends everyone's |
+| A token cannot be revoked one by one | nothing is stored, so there is nothing to strike out; the revocation endpoint is off rather than answering a false success | a stolen token works until it expires (access: 1 hour; refresh: 72 hours unused, 7 days at most, by default in `password` mode). Changing the password ends that person's tokens; rotating the key ends everyone's |
 | A refresh token can be used more than once | it is bound to its client and ends with the session; there is no store in which to detect reuse | a copied refresh token keeps working beside the real one until the session ends |
 | Attachment links carry the sealed credential in their URL | the link lives 300 seconds (upload 180), is bound to one person and one attachment, and is useless without the key | a link copied from a sandbox log within those seconds fetches that one attachment |
 | TLS to an internal CA | the operator's CA bundle; verification cannot be turned off; `https` only | none |
+
+## When a session ends
+
+Why it slides: Open WebUI refreshes the token on its own and, when a refresh is refused, deletes its
+copy of the session without a word to the person (measured in its source, 0.14). The next tool call
+fails with "Failed to connect to MCP server", and the connector shows as not connected until the
+person presses it. A session that ended while the person was working looked like a broken server.
+
+| Moment | What the person meets |
+|---|---|
+| working, any day | nothing: every refresh moves the end 72 hours forward |
+| the last hour before the 7-day ceiling | every successful tool answer carries `session_ends`: when, and to connect Exchange again in the AI app |
+| `get_connection` | `session`: how long unused, and the ceiling's local time |
+| after the end | the refresh is refused with `invalid_grant` and a description naming the next step; Open WebUI shows none of it, so the person connects again from its tools menu |
 
 ## Who gets the mailbox
 

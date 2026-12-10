@@ -186,9 +186,9 @@ async def test_more_than_twenty_five_ids_is_refused(rt, ews, invoke):
 
 
 async def test_delete_moves_to_deleted_items(rt, ews, invoke):
-    ews.on("DeleteItem", ok("DeleteItem"))
+    ews.on("DeleteItem", ok("DeleteItem", n=2))
     r = await invoke("update_messages", ids=["I1", "I2"], action="delete")
-    assert not r.is_error
+    assert not r.is_error and [d["id"] for d in r.data["done"]] == ["I1", "I2"]
     assert ews.last("DeleteItem").body.get("DeleteType") == "MoveToDeletedItems"
 
 

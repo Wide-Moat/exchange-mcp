@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from pydantic import Field
@@ -227,13 +229,16 @@ async def list_messages(
             "b": until or "",
             "h": has_attachments,
         }
-        start = (await c.cursor_in(cursor, scope) or {}).get("o", 0)
+        state = await c.cursor_in(cursor, scope)
+        if state is not None and not isinstance(state.get("t"), str):
+            # 0.2.1 and earlier paged by offset; an offset skips mail once the person moves or reads it.
+            raise invalid("This cursor is from an older version of the connector: start the list again without it.")
         at = await resolve.locate(c.ews, where, archive=archive)
         addresses = _Addresses(c)
         since_dt = parse(since, tz, field="since") if since else None
         until_dt = parse(until, tz, field="until") if until else None
-        s = ews_time(parse(since, tz, field="since")) if since else None
-        u = ews_time(parse(until, tz, field="until")) if until else None
+        s = ews_time(since_dt) if since_dt else None
+        u = ews_time(until_dt) if until_dt else None
         aqs = None
         from_address = None
         if query or sender:
@@ -242,44 +247,147 @@ async def list_messages(
                 term, from_address = await _sender_search(c, sender)
                 if term:
                     terms.append(term)
-            if since:
-                terms.append(f"received>={parse(since, tz).date().isoformat()}")
-            if until:
+            if since_dt:
+                terms.append(f"received>={since_dt.date().isoformat()}")
+            if until_dt:
                 # AQS compares days: up to and including the day of `until`; the exact time is applied below.
-                terms.append(f"received<={parse(until, tz).date().isoformat()}")
+                terms.append(f"received<={until_dt.date().isoformat()}")
             if has_attachments:
                 terms.append("hasattachment:true")
             aqs = " ".join(terms)
-        found, page = await em.find_messages(
-            c.ews,
-            at.id,
-            offset=start,
-            limit=n,
-            aqs=aqs,
-            unread_only=unread_only,
-            since=s,
-            until=u,
-            has_attachments=has_attachments,
+
+        async def wanted(m: em.Listing) -> bool:
+            if aqs:
+                # AQS compares whole days, and unread is not in it: the exact bounds are applied here.
+                r = _received(m)
+                if unread_only and not m.unread:
+                    return False
+                if r is not None and ((since_dt and r < since_dt) or (until_dt and r >= until_dt)):
+                    return False
+            return not from_address or await _from_matches(addresses, m, from_address)
+
+        found, following, note, total = await _page_by_time(
+            c, at.id, n, state, aqs, wanted, unread_only=unread_only, since=s, until=u, has_attachments=has_attachments
         )
-        if aqs:
-            # AQS compares whole days; the bounds the person gave are exact, so the page is filtered to them
-            # (it may come back shorter; the cursor goes on).
-            found = [
-                m
-                for m in found
-                if (not unread_only or m.unread)
-                and (since_dt is None or _received(m) is None or _received(m) >= since_dt)
-                and (until_dt is None or _received(m) is None or _received(m) < until_dt)
-            ]
-        if from_address:
-            found = [m for m in found if await _from_matches(addresses, m, from_address)]
         html, got = await _previews(c, found)
         rows = [await _listing(addresses, m, tz, at.label, _preview(html.get(m.id, ""))) for m in found]
-        nxt = await c.cursor_out({"o": page.next_offset} if page.next_offset is not None else None, scope)
-        out = page_result(rows, nxt, total=page.total, archive=archive or None, **extra)
+        nxt = await c.cursor_out(following, scope)
+        out = page_result(rows, nxt, total=total, archive=archive or None, truncated=note, **extra)
         if found and not got:
             out["previews"] = NO_PREVIEWS
         return out
+
+
+# A page reads at most this many rows from Exchange per request, and at most SCAN_ROUNDS requests: what a
+# query returns newer than the paging bound, or a sender filter leaves out, is read past, not returned.
+SCAN_CHUNK = 50
+SCAN_ROUNDS = 5
+# A search resumes this many rows before where the last page found its bound: rows newer than the bound
+# that were deleted meanwhile would otherwise make it start past mail not yet shown.
+REWIND = 50
+# Messages that share one received second (an import, a bulk delivery) are told apart by a short hash of
+# their id in the cursor; past this many the cursor would outgrow its seal, so the list says where it ends.
+MAX_TIES = 500
+TIES_NOTE = (
+    "More than {n} messages share one received time here, so the list cannot go past them. Narrow it with "
+    "until= set to that time ({at}) to read what came before."
+)
+
+
+def _tag(item_id: str) -> str:
+    """A short, stable stand-in for an id inside a cursor: the cursor stays small however long ids are."""
+    return base64.urlsafe_b64encode(hashlib.blake2b(item_id.encode(), digest_size=6).digest()).decode()
+
+
+async def _page_by_time(c, folder, n, state, aqs, wanted, **filters):
+    """Up to `n` wanted messages received at or before the cursor's time and not already shown there.
+
+    The cursor names a time and the messages already shown at that time, never an offset: an offset counts
+    rows, and once the person reads, moves or deletes the page they were shown, the rows after it move up by
+    as many and an offset steps over them unseen. A search cannot hand Exchange the exact time, so it also
+    keeps where in the results the bound was found (`k`), and resumes a little before it.
+
+    Returns the messages, the next cursor's state (None at the end), the count Exchange gives on the first
+    page, and a note when the list cannot go on."""
+    before = state["t"] if state else None
+    shown = set(state.get("x", [])) if state else set()
+    bound = _received_text(before) if before else None
+    day = ""
+    if aqs and bound is not None:
+        # AQS compares days in the mailbox's zone; a day either side keeps the bound loose, the cut is exact.
+        day = (bound + timedelta(days=1)).date().isoformat()
+        aqs = f"{aqs} received<={day}"
+    found: list[em.Listing] = []
+    scanned: list[tuple[int, em.Listing]] = []  # (position in Exchange's answer, message)
+    total = None
+    # `k` is a position in the answer to one query: only the same query, with the same day bound, resumes
+    # there, a little before it. Another day bound is another answer, read from its start. Whether resuming
+    # skipped anything is checked, not assumed: see `checked` below.
+    resume = aqs and state and state.get("d", "") == day
+    offset = max(0, int(state.get("k", 0)) - REWIND) if resume else 0
+    checked = offset == 0
+    size = max(n + len(shown), SCAN_CHUNK) if aqs else n + len(shown)
+    more = True
+    for _ in range(SCAN_ROUNDS):
+        rows, page = await em.find_messages(
+            c.ews, folder, offset=offset, limit=size, aqs=aqs, before=None if aqs else before, **filters
+        )
+        if not checked:
+            checked = True
+            first = _received(rows[0]) if rows else None
+            if bound is not None and (first is None or first <= bound):
+                # The answer is newest first, so a first row newer than the bound proves nothing before it
+                # was still to be shown. Not newer: matches before it were deleted since the last page, and
+                # mail may lie before the resume point. Read this query from its start instead.
+                offset = 0
+                rows, page = await em.find_messages(
+                    c.ews, folder, offset=0, limit=size, aqs=aqs, before=None, **filters
+                )
+        if total is None and state is None:
+            total = page.total
+        start, offset = offset, offset + len(rows)
+        for i, m in enumerate(rows):
+            r = _received(m)
+            if _tag(m.id) in shown or (bound is not None and r is not None and r > bound):
+                continue
+            scanned.append((start + i, m))
+            if await wanted(m):
+                found.append(m)
+                if len(found) == n:
+                    more = i + 1 < len(rows) or page.next_offset is not None
+                    return (found, *_next_state(state, scanned, offset, more, day), total)
+        if page.next_offset is None:
+            more = False
+            break
+    return (found, *_next_state(state, scanned, offset, more, day), total)
+
+
+def _received_text(value: str):
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise invalid("This cursor is damaged: start the list again without it.") from None
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def _next_state(
+    state, scanned: list[tuple[int, em.Listing]], reached: int, more: bool, day: str
+) -> tuple[dict | None, str | None]:
+    """The time of the last row scanned and every message already scanned at exactly that time; for a search,
+    where that time began in the results. With nothing scanned (a search read past only newer rows), the
+    same bound resumes from where the reading stopped."""
+    if not more:
+        return None, None
+    if not scanned:
+        return ({**state, "k": reached, "d": day} if state else None), None
+    last = scanned[-1][1].received
+    tags = [_tag(m.id) for _, m in scanned if m.received == last]
+    if state and state.get("t") == last:
+        tags = list(dict.fromkeys([*state.get("x", []), *tags]))
+    if len(tags) > MAX_TIES:
+        return None, TIES_NOTE.format(n=MAX_TIES, at=last)
+    first = min(pos for pos, m in scanned if m.received == last)
+    return {"t": last, "x": tags, "k": first, "d": day}, None
 
 
 @tool(area="mail", title="Read a message", read_only=True, idempotent=True)
@@ -430,34 +538,88 @@ async def update_messages(
             if not folder:
                 raise invalid("move needs folder. Nothing was moved.")
             fid = await resolve.folder(c.ews, folder)
-            new_ids = await em.move(c.ews, ids, fid)
-            return {"moved": len(ids), "to": folder, "ids": new_ids}
+            return _each_result(await em.move(c.ews, ids, fid), action, to=folder)
         if action == "delete":
-            from exchange_mcp.ews.common import move_to_deleted
-
-            await move_to_deleted(c.ews, ids)
-            return {"deleted": len(ids), "where": "Deleted Items", "undo": UNDO_DELETE}
+            each = await em.delete_each(c.ews, ids)
+            return _each_result(each, action, where="Deleted Items", undo=UNDO_DELETE)
         if action in ("mark_read", "mark_unread"):
-            await em.set_fields(c.ews, ids, [em.set_read(action == "mark_read")])
-        elif action in ("flag", "unflag", "complete"):
+            return _each_result(await em.set_fields(c.ews, ids, [em.set_read(action == "mark_read")]), action)
+        if action in ("flag", "unflag", "complete"):
             status = {"flag": "Flagged", "unflag": "NotFlagged", "complete": "Complete"}[action]
-            await em.set_fields(c.ews, ids, [em.set_flag(status)])
-        else:
-            if not categories:
-                raise invalid(f"{action} needs categories.")
-            cats = [x.strip() for x in categories if x.strip()]
-            if len(cats) > MAX_CATEGORIES:
-                raise ExchangeError("too_many", limit=MAX_CATEGORIES, what="categories", count=len(cats))
-            current = await em.categories_of(c.ews, ids)
-            for i in ids:
-                have = current.get(i, [])
-                new = (
-                    have + [x for x in cats if x not in have]
-                    if action == "categorize"
-                    else [x for x in have if x not in cats]
-                )
-                await em.set_fields(c.ews, [i], [em.set_categories(new)])
-        return {"updated": len(ids), "action": action}
+            return _each_result(await em.set_fields(c.ews, ids, [em.set_flag(status)]), action)
+        if not categories:
+            raise invalid(f"{action} needs categories.")
+        cats = [x.strip() for x in categories if x.strip()]
+        if len(cats) > MAX_CATEGORIES:
+            raise ExchangeError("too_many", limit=MAX_CATEGORIES, what="categories", count=len(cats))
+        current = await em.categories_of(c.ews, ids)
+        each: list[em.Each] = []
+        for n_done, i in enumerate(ids):
+            if i not in current:
+                each.append(em.Each(i, reason="not_found"))
+                continue
+            have = current[i]
+            new = (
+                have + [x for x in cats if x not in have]
+                if action == "categorize"
+                else [x for x in have if x not in cats]
+            )
+            try:
+                each += await em.set_fields(c.ews, [i], [em.set_categories(new)])
+            except ExchangeError as e:
+                # One message at a time: what came before happened, this one failed, the rest were not
+                # tried. That is an error, never a result that reads as success, and it says all three.
+                done = [x.id for x in each if x.reason is None]
+                if not done:
+                    raise
+                state = "may or may not have changed" if e.key == "uncertain" else "did not change"
+                raise ExchangeError(
+                    "partly",
+                    done=", ".join(done),
+                    failed=f"{i} ({state}: {e.text})",
+                    refused=", ".join(f"{x.id} ({x.reason})" for x in each if x.reason) or "none",
+                    rest=", ".join(ids[n_done + 1 :]) or "none",
+                ) from None
+        return _each_result(each, action)
+
+
+# What the model does next, by why an item was not done. Every id that failed is named with its reason.
+NEXT_FAILED = {
+    "bad_id": "ids marked bad_id were cut or changed on the way: pass them exactly as list_messages returned them",
+    "not_found": "ids marked not_found were moved (a move gives a new id) or deleted: list_messages finds them again",
+    "busy": "Exchange was busy for some: try those again in a minute",
+    "uncertain": "for ids marked uncertain Exchange failed mid-way: list_messages shows whether they changed",
+    "not_attempted": "ids marked not_attempted were not tried: call again with only those",
+}
+
+
+_ERROR_PARAMS = {"busy": {"seconds": 60}, "failed": {"ref": "batch"}}
+
+
+def _each_result(each: list[em.Each], action: str, **extra: Any) -> dict[str, Any]:
+    """One line per message, so a partly done batch says exactly what happened and what did not."""
+    done = [compact({"id": e.id, "new_id": e.new_id}) for e in each if e.reason is None]
+    failed = [{"id": e.id, "reason": e.reason} for e in each if e.reason is not None]
+    if not done:
+        # Nothing happened: an error the model cannot read as success, naming every id and why.
+        reasons = list(dict.fromkeys(f["reason"] for f in failed))
+        if len(reasons) == 1 and len(failed) == 1:
+            raise ExchangeError(reasons[0], **_ERROR_PARAMS.get(reasons[0], {}))
+        raise ExchangeError(
+            "none_done",
+            each="; ".join(f"{f['id']}: {f['reason']}" for f in failed),
+            next=". ".join(NEXT_FAILED.get(r, "Exchange refused the rest") for r in reasons),
+        )
+    steps = []
+    if action == "move":
+        steps.append("The moved messages have new ids: use new_id from now on; the old ids no longer work")
+    steps += [
+        NEXT_FAILED.get(r, "the rest were refused by Exchange") for r in dict.fromkeys(f["reason"] for f in failed)
+    ]
+    out: dict[str, Any] = {"action": action, "done": done, "failed": failed, **extra}
+    if steps:
+        out["next"] = ". ".join(steps) + "."
+    return out
 
 
 async def _addresses(c, people: list[str] | None) -> list[str]:

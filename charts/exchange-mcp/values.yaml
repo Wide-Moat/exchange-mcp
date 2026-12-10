@@ -27,7 +27,8 @@ auth:
     loginDomain: ""  # UPN suffix (corp.example) or NetBIOS name with loginFormat down_level
     loginFormat: upn
     loginAlso: []  # more UPN suffixes accepted on the sign-in page
-    refreshHours: 12
+    refreshHours: 72  # a session ends after this long unused; each use moves it forward (1-168)
+    sessionMaxHours: 168  # and in any case this long after sign-in; 0 = no ceiling
   adfs:
     issuer: ""
     clientId: ""
