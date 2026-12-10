@@ -259,7 +259,7 @@ async def test_a_move_returns_the_new_ids(rt, ews, invoke):
 
     ews.on("MoveItem", ok("MoveItem", '<m:Items><t:Message><t:ItemId Id="NEW1" ChangeKey="c"/></t:Message></m:Items>'))
     r = await invoke("update_messages", ids=["OLD1"], action="move", folder="inbox")
-    assert not r.is_error and r.data["ids"] == ["NEW1"]
+    assert not r.is_error and r.data["done"] == [{"id": "OLD1", "new_id": "NEW1"}]
 
 
 async def test_many_attachments_are_capped_and_said(rt, ews, invoke):

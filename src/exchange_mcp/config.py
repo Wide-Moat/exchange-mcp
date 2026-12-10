@@ -22,9 +22,15 @@ LoginFormat = Literal["upn", "down_level"]
 KeyProvider = Literal["vault", "file", "memory"]
 SignatureMode = Literal["owa", "off"]
 
-PASSWORD_REFRESH_MAX_HOURS = 24
-PASSWORD_REFRESH_DEFAULT_HOURS = 12
+PASSWORD_REFRESH_MAX_HOURS = 7 * 24
+# Idle: a night and a weekend unused keep the session; Open WebUI drops a session whose refresh fails
+# without telling the person, so an idle limit shorter than a weekend signs everyone out every Monday.
+PASSWORD_REFRESH_DEFAULT_HOURS = 72
 ADFS_REFRESH_HOURS = 30 * 24
+# A session slides: REFRESH_HOURS is how long it may sit unused. SESSION_MAX_HOURS is the ceiling from
+# sign-in however busy the person is; 0 means none. In adfs mode AD FS bounds the session itself.
+PASSWORD_SESSION_MAX_DEFAULT_HOURS = 7 * 24
+SESSION_MAX_HOURS_LIMIT = 366 * 24
 
 
 class ConfigError(ValueError):
@@ -252,6 +258,7 @@ class Settings:
     areas: frozenset[str] = field(default_factory=lambda: parse_areas(None))
     timezone: str = "UTC"
     refresh_hours: int = PASSWORD_REFRESH_DEFAULT_HOURS
+    session_max_hours: int = PASSWORD_SESSION_MAX_DEFAULT_HOURS
     attempts_per_login: int = 5
     attempts_per_network: int = 20
     port: int = 8000
@@ -306,6 +313,9 @@ class Settings:
 
         try:
             refresh_hours = int(get("REFRESH_HOURS", str(PASSWORD_REFRESH_DEFAULT_HOURS)))
+            session_max = int(
+                get("SESSION_MAX_HOURS", str(PASSWORD_SESSION_MAX_DEFAULT_HOURS if mode == "password" else 0))
+            )
             per_login = int(get("ATTEMPTS_PER_LOGIN", "5"))
             per_network = int(get("ATTEMPTS_PER_NETWORK", "20"))
             port = int(e.get("PORT", "8000"))
@@ -314,6 +324,11 @@ class Settings:
             raise ConfigError("numeric settings must be integers") from None
         if mode == "password" and not 1 <= refresh_hours <= PASSWORD_REFRESH_MAX_HOURS:
             raise ConfigError(f"{PREFIX}REFRESH_HOURS is 1-{PASSWORD_REFRESH_MAX_HOURS} in password mode")
+        if not 0 <= session_max <= SESSION_MAX_HOURS_LIMIT or (0 < session_max < refresh_hours and mode == "password"):
+            raise ConfigError(
+                f"{PREFIX}SESSION_MAX_HOURS is 0 (no ceiling) or from {PREFIX}REFRESH_HOURS "
+                f"to {SESSION_MAX_HOURS_LIMIT}"
+            )
         if not 1 <= metrics_port <= 65535 or metrics_port == port:
             raise ConfigError(f"{PREFIX}METRICS_PORT is a port of its own, never the public one")
         if not (1 <= per_login <= 10 and 1 <= per_network <= 100):
@@ -340,6 +355,7 @@ class Settings:
             areas=areas,
             timezone=_zone(get("TIMEZONE", "UTC")),
             refresh_hours=refresh_hours if mode == "password" else ADFS_REFRESH_HOURS,
+            session_max_hours=session_max,
             attempts_per_login=per_login,
             attempts_per_network=per_network,
             port=port,

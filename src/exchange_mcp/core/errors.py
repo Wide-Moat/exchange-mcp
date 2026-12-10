@@ -19,7 +19,14 @@ MESSAGES: dict[str, str] = {
     ),
     "area_off": "The {area} tools are switched off on this server.",
     "forbidden": "Exchange does not let you do this. {outcome}",
-    "not_found": "It does not exist, or it is not yours to see. Find it again with the tool that lists it.",
+    "not_found": (
+        "It does not exist, or it is not yours to see: it may have been moved, which gives it a new id, or "
+        "deleted. Find it again with the tool that lists it."
+    ),
+    "bad_id": (
+        "That is not an id Exchange issued: it was cut or changed on the way. Pass the id exactly as the "
+        "listing returned it, every character, or list again and take it from there. Nothing was done."
+    ),
     "state_unavailable": (
         "The server cannot count this action against the person's allowance right now. Try again in a minute. {outcome}"
     ),
@@ -34,6 +41,11 @@ MESSAGES: dict[str, str] = {
         "Exchange failed while handling this, so it may or may not have happened. Check before trying again. "
         "Reference {ref}."
     ),
+    "partly": (
+        "Part of this happened. Done: {done}. Then {failed}. Refused before that: {refused}. Not tried: {rest}. "
+        "List the messages to see where they stand before trying again."
+    ),
+    "none_done": "Nothing was done. Each message: {each}. Next: {next}.",
     "partial": (
         "Exchange applied {done} of {total} and refused the rest, so part of this happened. List the items "
         "again to see where they are before trying again. Reference {ref}."

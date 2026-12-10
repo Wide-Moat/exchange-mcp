@@ -120,7 +120,8 @@ client uses (for example `192.0.2.1`): the per-network limit then counts each co
 | `auth.password.loginDomain` | required for `password` | UPN suffix, or the NetBIOS name with `loginFormat: down_level` |
 | `auth.password.loginFormat` | `upn` | `upn` or `down_level` |
 | `auth.password.loginAlso` | `[]` | more UPN suffixes accepted at sign-in |
-| `auth.password.refreshHours` | `12` | how long a session lasts, 1–24 |
+| `auth.password.refreshHours` | `72` | a session ends after this long unused; each use moves it forward, 1–168 |
+| `auth.password.sessionMaxHours` | `168` | and in any case this long after sign-in; 0 = no ceiling |
 | `auth.adfs.issuer`, `.clientId`, `.resource`, `.keyId` | | AD FS settings, see `docs/auth-modes.md` |
 | `auth.adfs.signingKeySecretKey` | `adfs.pem` | key of `key.existingSecret` holding the private_key_jwt key |
 | `key.provider` | `file` | `file`, `vault` or `memory` |

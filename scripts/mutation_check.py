@@ -419,7 +419,7 @@ MUTATIONS = [
     (
         "categories are not cut silently",
         "tools/mail.py",
-        [("            if len(cats) > MAX_CATEGORIES:", "            if False:")],
+        [("        if len(cats) > MAX_CATEGORIES:", "        if False:")],
         "tests/unit/test_review_fixes.py",
     ),
     (
@@ -458,16 +458,12 @@ MUTATIONS = [
         "tests/unit/test_adfs.py",
     ),
     (
-        "a refresh does not extend the session",
+        "a refresh token lives no longer than its session",
         "oauth/provider.py",
         [
             (
                 '            refresh_token=await self.sealer.seal("refresh", body, session_left),',
                 '            refresh_token=await self.sealer.seal("refresh", body, self._refresh_ttl),',
-            ),
-            (
-                "        session_left = int(started + self._refresh_ttl - self._clock())",
-                "        session_left = self._refresh_ttl",
             ),
         ],
         "tests/unit/test_oauth.py",
@@ -565,7 +561,12 @@ MUTATIONS = [
     (
         "a sender address is held to the exact address",
         "tools/mail.py",
-        [("        if from_address:", "        if False:")],
+        [
+            (
+                "            return not from_address or await _from_matches(",
+                "            return True or await _from_matches(",
+            )
+        ],
         "tests/unit/test_qa_mail.py",
     ),
     (
@@ -842,6 +843,117 @@ MUTATIONS = [
         "core/signature.py",
         [("    return bool(images) and images <= set(_SRC.findall(body_html))\n", "    return False\n")],
         "tests/unit/test_signature.py",
+    ),
+    (
+        "a page skips the ids already shown at the cursor's time",
+        "tools/mail.py",
+        [("if _tag(m.id) in shown or (bound", "if (bound")],
+        "tests/unit/test_paging.py",
+    ),
+    (
+        "a page starts at the cursor's time: Exchange's bound and the page's own cut, both",
+        "tools/mail.py",
+        [
+            ("or (bound is not None and r is not None and r > bound)", "or False"),
+            ("before=None if aqs else before", "before=None"),
+        ],
+        "tests/unit/test_paging.py",
+    ),
+    (
+        "a search page is cut at the cursor's time",
+        "tools/mail.py",
+        [("or (bound is not None and r is not None and r > bound)", "or False")],
+        "tests/unit/test_paging.py",
+    ),
+    (
+        "a page costs one request, bounded by Exchange rather than read past",
+        "tools/mail.py",
+        [("before=None if aqs else before", "before=None")],
+        "tests/unit/test_paging.py",
+    ),
+    (
+        "a batch answers for each item",
+        "ews/client.py",
+        [("        if per_item and container is not None:\n", "        if False:\n")],
+        "tests/unit/test_paging.py",
+    ),
+    (
+        "an answer that does not match the batch claims nothing",
+        "ews/mail.py",
+        [("    if len(messages) != len(ids):\n", "    if False:\n")],
+        "tests/unit/test_paging.py",
+    ),
+    (
+        "a session slides with use",
+        "oauth/provider.py",
+        [
+            (
+                "session_left = int(self._refresh_ttl if ceiling is None else min(self._refresh_ttl, ceiling - now))",
+                "session_left = int(started + self._refresh_ttl - now)",
+            )
+        ],
+        "tests/unit/test_oauth.py",
+    ),
+    (
+        "a session ends at its ceiling",
+        "oauth/provider.py",
+        [("ceiling = started + self._session_max if self._session_max else None", "ceiling = None")],
+        "tests/unit/test_oauth.py",
+    ),
+    (
+        "the last hour before the ceiling is said",
+        "server.py",
+        [
+            (
+                "    if r.is_error or ceiling is None or not 0 < ceiling - rt.clock() <= WARN_BEFORE_CEILING:\n",
+                "    if True:\n",
+            )
+        ],
+        "tests/unit/test_paging.py",
+    ),
+    (
+        "a search resumes where it found its bound",
+        "tools/mail.py",
+        [
+            (
+                '        return ({**state, "k": reached, "d": day} if state else None), None\n',
+                "        return None, None\n",
+            )
+        ],
+        "tests/unit/test_paging.py",
+    ),
+    (
+        "a cursor names shown messages by a short hash, not their id",
+        "tools/mail.py",
+        [("hashlib.blake2b(item_id.encode(), digest_size=6).digest()", "item_id.encode()")],
+        "tests/unit/test_paging.py",
+    ),
+    (
+        "categories set before a failure are reported",
+        "tools/mail.py",
+        [("                if not done:\n                    raise\n", "                raise\n")],
+        "tests/unit/test_paging.py",
+    ),
+    (
+        "a search resumes only in the answer to the same query, and checks it skipped nothing (both)",
+        "tools/mail.py",
+        [
+            ('state.get("d", "") == day', "True"),
+            ("if bound is not None and (first is None or first <= bound):", "if False:"),
+        ],
+        "tests/unit/test_paging.py",
+    ),
+    (
+        "a search checks that resuming skipped nothing",
+        "tools/mail.py",
+        [("if bound is not None and (first is None or first <= bound):", "if False:")],
+        "tests/unit/test_paging.py",
+    ),
+    (
+        "a batch where nothing happened names every message",
+        "tools/mail.py",
+        [("        if len(reasons) == 1 and len(failed) == 1:\n", "        if True:\n")],
+        "tests/unit/test_paging.py",
     ),
 ]
 

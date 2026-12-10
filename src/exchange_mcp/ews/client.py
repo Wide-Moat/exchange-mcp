@@ -102,10 +102,12 @@ class Ews:
         self._tz = timezone_id
         self._sleep = sleep
 
-    async def call(self, body: etree._Element) -> list[etree._Element]:
+    async def call(self, body: etree._Element, *, per_item: bool = False) -> list[etree._Element]:
         """Send one operation; return its response messages, each with ResponseClass Success or Warning.
 
-        A message whose class is Error raises, so a batch either succeeds whole or says what failed.
+        A message whose class is Error raises, so a batch either succeeds whole or says what failed. With
+        `per_item`, a batch returns one message per item in the order sent, failures included, so the
+        caller can say which items happened (`outcome`); a moved item's new id would be lost otherwise.
         """
         operation = operation_name(body)
         if operation not in ALLOWED:
@@ -113,7 +115,7 @@ class Ews:
         payload = envelope(body, version=SERVER_VERSION, timezone_id=self._tz)
         for attempt in range(BUSY_RETRIES + 1):
             try:
-                messages = await self._once(operation, payload)
+                messages = await self._once(operation, payload, per_item=per_item)
             except _Busy as busy:
                 if attempt == BUSY_RETRIES or busy.wait > BUSY_MAX_WAIT:
                     raise ExchangeError("busy", seconds=max(1, round(busy.wait))) from None
@@ -122,7 +124,7 @@ class Ews:
             return messages
         raise AssertionError("unreachable")
 
-    async def _once(self, operation: str, payload: bytes) -> list[etree._Element]:
+    async def _once(self, operation: str, payload: bytes, *, per_item: bool = False) -> list[etree._Element]:
         ref = secrets.token_hex(4)
         write = operation in WRITES
 
@@ -185,6 +187,12 @@ class Ews:
         busy = [m for m in errors if text(m, "m:ResponseCode") == "ErrorServerBusy"]
         if busy and len(busy) == len(checked):
             raise _Busy(_backoff(busy[0]))  # nothing in the batch happened: safe to send again
+        if per_item and container is not None:
+            log.info("ews %s %s/%s refused ref=%s", operation, len(errors), len(checked), ref)
+            for m in errors:
+                if text(m, "m:ResponseCode") in BAD_ID:
+                    metrics.bad_id()
+            return messages
         if write and len(errors) < len(checked):
             # Part of a batch was applied. Sending it again would repeat what succeeded; saying it failed
             # would hide it. Report it as partly done.
@@ -278,21 +286,47 @@ def _fault_code(fault: etree._Element) -> str:
     return "SoapFault"
 
 
-NOT_FOUND = frozenset(
-    {"ErrorItemNotFound", "ErrorFolderNotFound", "ErrorInvalidIdMalformed", "ErrorInvalidIdNotAnItemAttachmentId"}
+NOT_FOUND = frozenset({"ErrorItemNotFound", "ErrorFolderNotFound"})
+# An id Exchange cannot parse was cut or changed on its way through the model, which is not the same as an
+# item that moved: the next step differs (copy it exactly, against find it again).
+BAD_ID = frozenset(
+    {
+        "ErrorInvalidIdMalformed",
+        "ErrorInvalidIdMalformedEwsLegacyIdFormat",
+        "ErrorInvalidIdEmpty",
+        "ErrorInvalidIdXml",
+        "ErrorInvalidIdNotAnItemAttachmentId",
+    }
 )
 FORBIDDEN = frozenset({"ErrorAccessDenied", "ErrorInsufficientResources", "ErrorQuotaExceeded"})
 RECONNECT = frozenset({"ErrorInvalidRequest401", "ErrorAccountDisabled", "ErrorExpiredSubscription"})
 
 
-def _error(code: str, ref: str) -> ExchangeError:
+def outcome(message: etree._Element) -> str | None:
+    """None when this item's part of a batch happened, else the error key that says why it did not."""
+    if message.get("ResponseClass") != "Error":
+        return None
+    code = text(message, "m:ResponseCode", "ErrorUnknown")
+    return "busy" if code == "ErrorServerBusy" else _key(code)
+
+
+def _key(code: str) -> str:
+    if code in BAD_ID:
+        return "bad_id"
     if code in NOT_FOUND:
-        return ExchangeError("not_found")
+        return "not_found"
     if code in FORBIDDEN:
-        return ExchangeError("forbidden")
+        return "forbidden"
     if code in RECONNECT:
-        return ExchangeError("reconnect")
-    return ExchangeError("failed", code=code, ref=ref)
+        return "reconnect"
+    return "failed"
+
+
+def _error(code: str, ref: str) -> ExchangeError:
+    key = _key(code)
+    if key == "bad_id":
+        metrics.bad_id()
+    return ExchangeError("failed", code=code, ref=ref) if key == "failed" else ExchangeError(key)
 
 
 def items(message: etree._Element, container: str = "m:Items") -> list[etree._Element]:
@@ -303,4 +337,4 @@ def root_folder(message: etree._Element) -> etree._Element | None:
     return find(message, "m:RootFolder")
 
 
-__all__ = ["ALLOWED", "Ews", "READS", "WRITES", "findall", "items", "root_folder"]
+__all__ = ["ALLOWED", "Ews", "READS", "WRITES", "findall", "items", "outcome", "root_folder"]

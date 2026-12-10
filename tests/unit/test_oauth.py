@@ -17,7 +17,7 @@ from exchange_mcp.oauth.provider import Provider
 CRED = Credential("password", "alex@corp.example", "alex@corp.example", "Alex", password="Sealed-Password-Value-42")
 
 
-def make(clock=None, refresh_ttl=12 * 3600):
+def make(clock=None, refresh_ttl=12 * 3600, session_max=7 * 24 * 3600):
     now = clock or [1000.0]
     sealer = LocalSealer([("k1", os.urandom(32))], clock=lambda: now[0])
     provider = Provider(
@@ -25,6 +25,7 @@ def make(clock=None, refresh_ttl=12 * 3600):
         memory_store(sealer),
         public_url="https://mcp.example.com",
         refresh_ttl=refresh_ttl,
+        session_max=session_max,
         clock=lambda: now[0],
     )
     return provider, now
@@ -145,27 +146,97 @@ async def test_an_operator_can_limit_which_clients_register():
     await client(p, "https://chat.corp.example/oauth/callback")
 
 
-async def test_refreshing_does_not_extend_the_session():
-    """A refresh renews the access token; the session still ends at sign-in time plus the refresh lifetime."""
+async def _signed_in(p, c):
+    return await p.exchange_authorization_code(c, await p.load_authorization_code(c, await code_for(p, c)))
+
+
+async def _refresh(p, c, tok):
+    rt = await p.load_refresh_token(c, tok.refresh_token)
+    assert rt is not None, "the session ended while the person was working"
+    return await p.exchange_refresh_token(c, rt, [])
+
+
+async def test_working_keeps_the_session_alive_past_the_idle_limit():
+    """The person works through the day and the next: every refresh moves the idle limit forward."""
     p, now = make(refresh_ttl=12 * 3600)
     c = await client(p)
-    tok = await p.exchange_authorization_code(c, await p.load_authorization_code(c, await code_for(p, c)))
-    for _ in range(11):  # an hour before each expiry, eleven times
+    tok = await _signed_in(p, c)
+    for _ in range(40):  # forty hours, a refresh every hour
         now[0] += 3600
-        rt = await p.load_refresh_token(c, tok.refresh_token)
-        tok = await p.exchange_refresh_token(c, rt, [])
-    assert tok.expires_in <= 3600
-    now[0] += 3600 + 1  # twelve hours after sign-in
+        tok = await _refresh(p, c, tok)
+    assert tok.expires_in == 3600
+
+
+async def test_a_session_left_idle_past_the_limit_ends_and_says_where_to_sign_in():
+    p, now = make(refresh_ttl=12 * 3600)
+    c = await client(p)
+    tok = await _signed_in(p, c)
+    now[0] += 11 * 3600
+    tok = await _refresh(p, c, tok)
+    now[0] += 12 * 3600 + 60  # twelve hours and a minute without a refresh
+    assert await p.load_refresh_token(c, tok.refresh_token) is None
+    with pytest.raises(TokenError) as e:
+        await p.exchange_refresh_token(c, _expired(tok.refresh_token, c), [])
+    assert "sign in again" in e.value.error_description and "https://mcp.example.com/signin" in (
+        e.value.error_description
+    )
+
+
+def _expired(token, c):
+    from mcp.server.auth.provider import RefreshToken
+
+    return RefreshToken(token=token, client_id=c.client_id, scopes=[], expires_at=0)
+
+
+async def test_the_session_ends_at_its_ceiling_however_busy():
+    p, now = make(refresh_ttl=12 * 3600, session_max=48 * 3600)
+    c = await client(p)
+    tok = await _signed_in(p, c)
+    for _ in range(47):
+        now[0] += 3600
+        tok = await _refresh(p, c, tok)
+    assert tok.expires_in == 3600
+    now[0] += 3600
+    with pytest.raises(TokenError) as e:
+        await _refresh(p, c, tok)
+    assert "sign in again" in e.value.error_description
+
+
+async def test_no_token_outlives_the_ceiling():
+    p, now = make(refresh_ttl=12 * 3600, session_max=13 * 3600)
+    c = await client(p)
+    tok = await _signed_in(p, c)
+    now[0] += 11 * 3600
+    tok = await _refresh(p, c, tok)
+    assert tok.expires_in == 3600
+    now[0] += 3600
+    tok = await _refresh(p, c, tok)
+    assert tok.expires_in == 3600  # thirteen hours from sign-in, exactly
+    now[0] += 3600 + 1
     assert await p.load_refresh_token(c, tok.refresh_token) is None
 
 
-async def test_the_session_starts_at_sign_in_not_at_redemption():
-    p, now = make(refresh_ttl=12 * 3600)
+async def test_without_a_ceiling_a_working_session_does_not_end():
+    p, now = make(refresh_ttl=12 * 3600, session_max=0)
+    c = await client(p)
+    tok = await _signed_in(p, c)
+    for _ in range(30):
+        now[0] += 11 * 3600
+        tok = await _refresh(p, c, tok)
+    assert tok.expires_in == 3600
+
+
+async def test_the_ceiling_counts_from_sign_in_not_from_redemption():
+    p, now = make(refresh_ttl=12 * 3600, session_max=24 * 3600)
     c = await client(p)
     code = await code_for(p, c)
     now[0] += 290  # the client redeems the code almost five minutes later
     tok = await p.exchange_authorization_code(c, await p.load_authorization_code(c, code))
-    now[0] += 12 * 3600 - 290 + 1  # twelve hours after the sign-in itself
+    now[0] += 11 * 3600
+    tok = await _refresh(p, c, tok)
+    now[0] += 11 * 3600
+    tok = await _refresh(p, c, tok)
+    now[0] += 2 * 3600 - 290 + 1  # a second past twenty-four hours after the sign-in itself
     assert await p.load_refresh_token(c, tok.refresh_token) is None
 
 

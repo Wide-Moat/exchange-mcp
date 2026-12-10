@@ -51,6 +51,10 @@ class Runtime:
 _RUNTIME: Runtime | None = None
 # Set by tests (and nothing else) to act as a person without an HTTP request.
 credential_override: ContextVar[Credential | None] = ContextVar("credential_override", default=None)
+ceiling_override: ContextVar[int | None] = ContextVar("ceiling_override", default=None)
+# Set by the server around each tool call: what the call learnt about the person's session, so the answer
+# can warn before the session's ceiling comes. A dict, so a value set inside the tool reaches the server.
+session_notes: ContextVar[dict | None] = ContextVar("session_notes", default=None)
 
 
 def install(rt: Runtime) -> None:
@@ -71,6 +75,7 @@ class Call:
     cred: Credential
     ews: Ews
     rt: Runtime
+    ceiling: int | None = None  # when the session ends however busy the person is; None: no ceiling
 
     async def guard(
         self, *, kind: str, user_confirmed: bool | None, recipients: int = 0, target: str | None = None
@@ -96,24 +101,31 @@ class Call:
         return ZoneInfo(self.rt.settings.timezone)
 
 
-async def _credential(rt: Runtime) -> Credential | None:
+async def _credential(rt: Runtime) -> tuple[Credential | None, int | None]:
+    """The person's credential and the time their session ends however busy they are (None: no ceiling)."""
     override = credential_override.get()
     if override is not None:
-        return override
+        return override, ceiling_override.get()
     token = get_access_token()
     if token is None:
-        return None
+        return None, None
     body = await rt.sealer.open("access", token.token)
-    return Credential.from_payload(body["c"]) if body else None
+    if not body:
+        return None, None
+    ceiling = body.get("se")
+    return Credential.from_payload(body["c"]), ceiling if isinstance(ceiling, int) else None
 
 
 @asynccontextmanager
 async def call(tool: str) -> AsyncIterator[Call]:
     rt = runtime()
-    cred = await _credential(rt)
+    cred, ceiling = await _credential(rt)
+    notes = session_notes.get()
+    if notes is not None:
+        notes["ceiling"] = ceiling
     if cred is None:
         raise ExchangeError("reconnect", signin=f"{rt.settings.public_url}/signin")
     # The person's zone, so the text Exchange writes itself (the header quoted in a reply or a forward)
     # shows local time, not UTC (QA D20). Times this server sends and reads stay explicit UTC.
     ews = Ews(rt.http, rt.settings.ews_url, cred.auth(), timezone_id=windows_zone(rt.settings.timezone))
-    yield Call(tool=tool, person=person_key(cred.login), cred=cred, ews=ews, rt=rt)
+    yield Call(tool=tool, person=person_key(cred.login), cred=cred, ews=ews, rt=rt, ceiling=ceiling)

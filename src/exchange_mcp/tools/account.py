@@ -36,4 +36,20 @@ async def get_connection() -> dict[str, Any]:
             "areas_on": on,
             "areas_off": sorted(set(AREAS) - set(on)),
             "automatic_reply": oof_state.lower(),
+            "session": session_sentence(c),
         }
+
+
+def session_sentence(c) -> str:
+    """How long the sign-in lasts: unused, and at most. The person reconnects in their AI app when it ends."""
+    idle = c.rt.settings.refresh_hours
+    out = f"Stays signed in while used; ends after {idle} hours unused"
+    if c.ceiling:
+        out += f", and in any case at {local_time(c.ceiling, c.tz)}"
+    return out + ". Then connect Exchange again in the AI app."
+
+
+def local_time(ts: int, tz) -> str:
+    from datetime import UTC, datetime
+
+    return datetime.fromtimestamp(ts, UTC).astimezone(tz).strftime("%Y-%m-%d %H:%M")

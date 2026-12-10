@@ -11,7 +11,7 @@ from typing import Any
 
 from lxml import etree
 
-from exchange_mcp.ews.client import Ews
+from exchange_mcp.ews.client import Ews, outcome
 from exchange_mcp.ews.common import (
     DRAFT_PROPERTY_NAME,
     DRAFT_PROPERTY_SET,
@@ -133,9 +133,16 @@ def _listing(el: etree._Element) -> Listing:
 
 
 def _restriction(
-    unread_only: bool, since: str | None, until: str | None, has_attachments: bool
+    unread_only: bool, since: str | None, until: str | None, has_attachments: bool, before: str | None = None
 ) -> etree._Element | None:
     terms = []
+    if before:
+        # The paging bound: received at or before the last message the previous page reached.
+        terms.append(
+            T.IsLessThanOrEqualTo(
+                T.FieldURI(FieldURI="item:DateTimeReceived"), T.FieldURIOrConstant(T.Constant(Value=before))
+            )
+        )
     if unread_only:
         terms.append(
             T.IsEqualTo(T.FieldURI(FieldURI="message:IsRead"), T.FieldURIOrConstant(T.Constant(Value="false")))
@@ -170,7 +177,10 @@ async def find_messages(
     since: str | None,
     until: str | None,
     has_attachments: bool,
+    before: str | None = None,
 ) -> tuple[list[Listing], Page]:
+    """One indexed page, newest first. `before` bounds it to mail received at or before that time; with a
+    query Exchange takes no restriction, so the caller bounds the query and cuts the page itself."""
     body = M.FindItem(
         M.ItemShape(T.BaseShape("IdOnly"), _fields(*LIST_FIELDS, smtp=True)),
         paged_view(offset, limit),
@@ -183,7 +193,7 @@ async def find_messages(
         body.append(M.ParentFolderIds(_folder_id(folder)))
         body.append(M.QueryString(aqs))
     else:
-        r = _restriction(unread_only, since, until, has_attachments)
+        r = _restriction(unread_only, since, until, has_attachments, before)
         if r is not None:
             body.append(r)
         body.append(M.SortOrder(T.FieldOrder(T.FieldURI(FieldURI="item:DateTimeReceived"), Order="Descending")))
@@ -390,18 +400,61 @@ async def attachment_bytes(ews: Ews, attachment_id: str) -> tuple[str, str, byte
 # ---------------------------------------------------------------- changes
 
 
-async def move(ews: Ews, ids: list[str], to_folder: str) -> list[str]:
-    messages = await ews.call(M.MoveItem(M.ToFolderId(folder_id(to_folder)), item_ids(ids)))
-    return [e.get("Id") for m in messages for e in findall(m, "m:Items/*/t:ItemId")]
+@dataclass
+class Each:
+    """One item's part of a batch: its id as sent, its new id after a move, or why it did not happen."""
+
+    id: str
+    new_id: str | None = None
+    reason: str | None = None
 
 
-async def set_fields(ews: Ews, ids: list[str], updates: list[etree._Element]) -> None:
+def _each(ids: list[str], messages: list[etree._Element], *, new_ids: bool = False) -> list[Each]:
+    """EWS answers a batch with one message per item, in the order sent."""
+    if len(messages) != len(ids):
+        from exchange_mcp.core.errors import ExchangeError
+
+        raise ExchangeError("uncertain", ref="batch")
+    out = []
+    for i, m in zip(ids, messages, strict=True):
+        reason = outcome(m)
+        new = None
+        if reason is None and new_ids:
+            got = findall(m, "m:Items/*/t:ItemId")
+            new = got[0].get("Id") if got else None
+        out.append(Each(i, new, reason))
+    return out
+
+
+async def move(ews: Ews, ids: list[str], to_folder: str) -> list[Each]:
+    """Moving gives each message a new id; the old one stops working."""
+    messages = await ews.call(M.MoveItem(M.ToFolderId(folder_id(to_folder)), item_ids(ids)), per_item=True)
+    return _each(ids, messages, new_ids=True)
+
+
+async def delete_each(ews: Ews, ids: list[str]) -> list[Each]:
+    """Deletion here is always a move to Deleted Items (manifesto rule 23), one result per message."""
+    messages = await ews.call(
+        M.DeleteItem(
+            item_ids(ids),
+            DeleteType="MoveToDeletedItems",
+            AffectedTaskOccurrences="AllOccurrences",
+            SendMeetingCancellations="SendToNone",
+        ),
+        per_item=True,
+    )
+    return _each(ids, messages)
+
+
+async def set_fields(ews: Ews, ids: list[str], updates: list[etree._Element]) -> list[Each]:
     """Set fields on items the person owns. AlwaysOverwrite: flags, read state and categories carry no
     content another writer could lose."""
     changes = [T.ItemChange(T.ItemId(Id=i), T.Updates(*[_copy(u) for u in updates])) for i in ids]
-    await ews.call(
-        M.UpdateItem(M.ItemChanges(*changes), ConflictResolution="AlwaysOverwrite", MessageDisposition="SaveOnly")
+    messages = await ews.call(
+        M.UpdateItem(M.ItemChanges(*changes), ConflictResolution="AlwaysOverwrite", MessageDisposition="SaveOnly"),
+        per_item=True,
     )
+    return _each(ids, messages)
 
 
 def _copy(el: etree._Element) -> etree._Element:

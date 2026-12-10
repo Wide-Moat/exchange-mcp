@@ -32,7 +32,7 @@ fetches the current `ChangeKey` itself before an update.
 | Mail folder | well-known name (`inbox`, `sent`, `drafts`, `deleted`, `archive`, `junk`, `outbox`), a display name, or a path `Inbox/Projects` | `FindFolder` (deep traversal, cached per request); two folders with one name is an error listing their paths |
 | Time | `YYYY-MM-DD HH:MM` local to the mailbox time zone, or with an explicit offset | converts; output is local with offset |
 | Duration | minutes | n/a |
-| Cursor | opaque signed string from the previous page | wraps the EWS paging offset; a cursor from another tool, person or query is refused |
+| Cursor | opaque signed string from the previous page | wraps the EWS paging offset, except mail: the time of the last message shown and the ids shown at that time, so reading, moving or deleting a page skips nothing; a cursor from another tool, person or query is refused |
 | Limit | 1–25, default 10 | values above 25 are clamped and the result says so |
 | Ids | strings, as returned | a number is refused |
 
@@ -111,6 +111,9 @@ DeleteType=MoveToDeletedItems`.
 ### `update_messages(ids, action, folder?, categories?)`
 `action`: `move`, `mark_read`, `mark_unread`, `flag`, `unflag`, `complete`, `categorize`,
 `uncategorize`, `delete` (to Deleted Items; `move` brings them back). Up to 25 ids per call.
+Answers per message: `done` (`id`, and `new_id` after a move, because a move retires the old id),
+`failed` (`id`, `reason`: `bad_id`, `not_found`, `busy`, ...) and `next`. A call where nothing
+happened is an error.
 Upstream: `MoveItem`, `UpdateItem` (`IsRead`, `Flag`, `Categories`), `DeleteItem
 DeleteType=MoveToDeletedItems`.
 
@@ -270,11 +273,17 @@ Moves a task to Deleted Items. Upstream: `DeleteItem DeleteType=MoveToDeletedIte
 | one person counted as two because the login was typed in another form | tests/unit/test_signin.py::test_every_login_form_is_one_person |
 | a sign-in answer that differs between an unknown login and a wrong password | tests/unit/test_signin.py::test_unknown_and_wrong_look_the_same |
 | an EWS or AD FS address that is not https, or TLS verification turned off | tests/unit/test_config.py::test_tls_is_always_verified |
-| `password` mode refresh tokens longer than 24 hours | tests/unit/test_config.py::test_password_mode_refresh_is_capped |
+| `password` mode idle limit longer than 168 hours | tests/unit/test_config.py::test_password_mode_idle_limit_is_capped |
+| a session ceiling shorter than the idle limit, or beyond a year | tests/unit/test_config.py::test_a_session_ceiling_shorter_than_the_idle_limit_or_absurd_is_refused |
 | a password, token or login in a log line or an exception message | tests/unit/test_observability.py::test_a_full_flow_logs_no_content |
 | the sign-in page served without `Cache-Control: no-store`, a CSP, and `frame-ancestors 'none'` | tests/unit/test_signin.py::test_the_sign_in_page_is_not_cached_or_framed |
 | a sign-in page that does not name the application and its address | tests/unit/test_signin.py::test_the_page_says_which_application_asks |
 | an AD FS callback in a browser other than the one that agreed | tests/unit/test_adfs.py::test_the_full_adfs_sign_in |
 | a client registering a redirect host the operator did not list | tests/unit/test_oauth.py::test_an_operator_can_limit_which_clients_register |
-| a refresh that extends the session past sign-in plus the refresh lifetime | tests/unit/test_oauth.py::test_refreshing_does_not_extend_the_session |
+| a session left unused past the idle limit that still refreshes | tests/unit/test_oauth.py::test_a_session_left_idle_past_the_limit_ends_and_says_where_to_sign_in |
+| a refresh that extends the session past its ceiling | tests/unit/test_oauth.py::test_the_session_ends_at_its_ceiling_however_busy |
+| a token that outlives the ceiling | tests/unit/test_oauth.py::test_no_token_outlives_the_ceiling |
+| a cursor that steps over mail the person read, moved or deleted | tests/unit/test_paging.py::test_every_unread_message_is_seen_once_while_the_person_works_through_them |
+| a batch reported as done or failed as a whole when only part of it happened | tests/unit/test_paging.py::test_a_batch_with_one_bad_id_reports_each_message |
+| an answer that does not match the batch read as done | tests/unit/test_paging.py::test_an_answer_that_does_not_match_the_batch_is_not_read_as_done |
 | a mailbox taken as the person's on a matching local part alone | tests/unit/test_review_fixes.py::test_sign_in_never_takes_a_namesake_for_the_person |

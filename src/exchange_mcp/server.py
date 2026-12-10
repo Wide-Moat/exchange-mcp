@@ -14,6 +14,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import ValidationError
 
 from exchange_mcp import __version__, metrics
+from exchange_mcp.core import context
 from exchange_mcp.core.errors import ExchangeError
 from exchange_mcp.registry import ToolSpec, enabled
 
@@ -80,14 +81,17 @@ class ExchangeServer(MCPServer):
         unknown tool name is counted as `unknown`: names come from the registry, never from the caller."""
         tool = params.name if params.name in self.specs else "unknown"
         token = _crashed.set(False)
+        notes: dict = {}
+        notes_token = context.session_notes.set(notes)
         started = time.perf_counter()
         result = "crash"
         try:
             r = await self._checked_call(ctx, params)
             result = "crash" if _crashed.get() else ("error" if r.is_error else "ok")
-            return r
+            return _with_session_warning(r, notes.get("ceiling"))
         finally:
             _crashed.reset(token)
+            context.session_notes.reset(notes_token)
             metrics.TOOL_CALLS.labels(metrics.SERVER, tool, result).inc()
             metrics.TOOL_DURATION.labels(metrics.SERVER, tool).observe(time.perf_counter() - started)
 
@@ -137,6 +141,31 @@ class ExchangeServer(MCPServer):
                 log.error("tool %s crashed: %s", name, type(cause).__name__ if cause else "unknown")
                 raise _Sentence(ExchangeError("unexpected").text) from None
             raise
+
+
+# How long before the session's ceiling every answer starts saying so.
+WARN_BEFORE_CEILING = 3600
+
+
+def _with_session_warning(r: CallToolResult, ceiling: int | None) -> CallToolResult:
+    """In the last hour before the ceiling, a successful answer tells the model when the session ends, so
+    the person hears it in time: Open WebUI drops an ended session without a word (docs/auth-modes.md)."""
+    rt = context.runtime()
+    if r.is_error or ceiling is None or not 0 < ceiling - rt.clock() <= WARN_BEFORE_CEILING:
+        return r
+    from zoneinfo import ZoneInfo
+
+    from exchange_mcp.tools.account import local_time
+
+    at = local_time(ceiling, ZoneInfo(rt.settings.timezone))
+    sentence = (
+        f"Tell the person: their Exchange sign-in ends at {at}, the longest a session lasts. After that, "
+        "connect Exchange again in the AI app."
+    )
+    structured = dict(r.structured_content or {})
+    structured["session_ends"] = sentence
+    content = [*r.content, TextContent(type="text", text=sentence)]
+    return r.model_copy(update={"structured_content": structured, "content": content})
 
 
 def arguments_sentence(e: ValidationError) -> str:

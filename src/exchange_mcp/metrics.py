@@ -55,6 +55,9 @@ STORE_DURATION = Histogram(
     buckets=(0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5),
 )
 BUILD_INFO = Gauge("mcp_build_info", "1, labelled with the running version", ["server", "version"])
+BAD_IDS = Counter(
+    "mcp_bad_ids", "Ids Exchange could not parse: cut or changed on the way through the model", ["server"]
+)
 LOG_DROPPED = Counter("mcp_log_records_dropped", "Log records dropped because they looked like content", ["server"])
 
 BUILD_INFO.labels(SERVER, __version__).set(1)
@@ -127,6 +130,10 @@ def auth_refused(reason: str) -> None:
 
 def guard_refused(reason: str) -> None:
     GUARD_REFUSALS.labels(SERVER, reason).inc()
+
+
+def bad_id() -> None:
+    BAD_IDS.labels(SERVER).inc()
 
 
 def link(op: str, result: str) -> None:
