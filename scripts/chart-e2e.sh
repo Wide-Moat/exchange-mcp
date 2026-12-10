@@ -176,9 +176,11 @@ forward_pods() {
   [ "${#pods[@]}" -eq "$replicas" ] || fail "${#pods[@]} running server pods, not $replicas"
   # one port-forward per port: kubectl ends a whole port-forward when one forwarded connection fails, and
   # an image without a metrics port (the known-bad run) must not take the main port's forward with it
+  local main_pids=()
   for p in "${pods[@]}"; do
     timeout 900 kubectl -n "$ns" port-forward "pod/$p" "$((18800 + i)):8000" >/dev/null 2>&1 &
     pids+=("$!")
+    main_pids+=("$!")
     timeout 900 kubectl -n "$ns" port-forward "pod/$p" "$((18900 + i)):9090" >/dev/null 2>&1 &
     pids+=("$!")
     i=$((i + 1))
@@ -189,6 +191,13 @@ forward_pods() {
       if [ "$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' -H "Host: $host" "http://127.0.0.1:$((18800 + i))/healthz")" = 200 ]; then
         answered=$attempt
         break
+      fi
+      # A port-forward started before the server listened exits on its first refused connection (the
+      # known-bad run installs without --wait): start it again rather than wait on a dead one.
+      if ! kill -0 "${main_pids[$i]}" 2>/dev/null; then
+        timeout 900 kubectl -n "$ns" port-forward "pod/${pods[$i]}" "$((18800 + i)):8000" >/dev/null 2>&1 &
+        pids+=("$!")
+        main_pids[i]=$!
       fi
       sleep 1
     done
