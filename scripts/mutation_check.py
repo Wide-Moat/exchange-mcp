@@ -955,6 +955,23 @@ MUTATIONS = [
         [("        if len(reasons) == 1 and len(failed) == 1:\n", "        if True:\n")],
         "tests/unit/test_paging.py",
     ),
+    (
+        "AQS date terms carry the colon Exchange needs",
+        "tools/mail.py",
+        [('        aqs = f"{aqs} received:<={day}"', '        aqs = f"{aqs} received<={day}"')],
+        "tests/unit/test_paging.py",
+    ),
+    (
+        "since and until reach a search as dates Exchange matches",
+        "tools/mail.py",
+        [
+            (
+                'terms.append(f"received:>={since_dt.date().isoformat()}")',
+                'terms.append(f"received>={since_dt.date().isoformat()}")',
+            )
+        ],
+        "tests/unit/test_paging.py",
+    ),
 ]
 
 

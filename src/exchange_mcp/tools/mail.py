@@ -248,10 +248,11 @@ async def list_messages(
                 if term:
                     terms.append(term)
             if since_dt:
-                terms.append(f"received>={since_dt.date().isoformat()}")
+                terms.append(f"received:>={since_dt.date().isoformat()}")
             if until_dt:
                 # AQS compares days: up to and including the day of `until`; the exact time is applied below.
-                terms.append(f"received<={until_dt.date().isoformat()}")
+                # The colon matters: measured on Exchange 2016, `received<=day` matches nothing at all.
+                terms.append(f"received:<={until_dt.date().isoformat()}")
             if has_attachments:
                 terms.append("hasattachment:true")
             aqs = " ".join(terms)
@@ -316,7 +317,7 @@ async def _page_by_time(c, folder, n, state, aqs, wanted, **filters):
     if aqs and bound is not None:
         # AQS compares days in the mailbox's zone; a day either side keeps the bound loose, the cut is exact.
         day = (bound + timedelta(days=1)).date().isoformat()
-        aqs = f"{aqs} received<={day}"
+        aqs = f"{aqs} received:<={day}"
     found: list[em.Listing] = []
     scanned: list[tuple[int, em.Listing]] = []  # (position in Exchange's answer, message)
     total = None

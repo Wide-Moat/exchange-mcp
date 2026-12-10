@@ -96,10 +96,15 @@ class Mailbox:
                     rows = [m for m in rows if cmp(m.received)]
         aqs = body.find(q("m", "QueryString"))
         if aqs is not None:
-            day = re.search(r"received<=(\d{4}-\d{2}-\d{2})", aqs.text or "")
-            if day:
-                end = _ts(day.group(1) + "T00:00:00Z") + 86_400
-                rows = [m for m in rows if m.received < end]
+            text = aqs.text or ""
+            # Measured on Exchange 2016 (QA run 7): a date term without the colon, `received<=2026-12-11`,
+            # matches nothing at all; `received:<=2026-12-11` and `received:>=...` match whole days, both ends
+            # included. This stand-in answers the same.
+            if re.search(r"received[<>]=?\d", text):
+                rows = []
+            for op, day in re.findall(r"received:([<>]=)(\d{4}-\d{2}-\d{2})", text):
+                start = _ts(day + "T00:00:00Z")
+                rows = [m for m in rows if (m.received < start + 86_400 if op == "<=" else m.received >= start)]
         rows.sort(key=lambda m: -m.received)  # stable: ties keep their order, as Exchange's index does
         page = rows[offset : offset + limit]
         last = offset + len(page) >= len(rows)
@@ -517,3 +522,13 @@ def _three(seen):
         for i in ids
     )
     return envelope(f"<m:GetItemResponse><m:ResponseMessages>{msgs}</m:ResponseMessages></m:GetItemResponse>")
+
+
+async def test_a_search_with_dates_finds_mail_on_exchange_2016(rt, ews, invoke):
+    """since and until with a query travel as AQS date terms; without the colon Exchange finds nothing."""
+    Mailbox.with_messages(30, every=6 * 3600).serve(ews)  # a week and a half, four a day
+    r = await invoke("list_messages", query="report", since="2026-11-25 00:00", until="2026-11-28 00:00", limit=25)
+    assert not r.is_error, r.text
+    assert r.data["count"] > 0
+    aqs = ews.last("FindItem").body.find(q("m", "QueryString")).text
+    assert "received:>=" in aqs and "received:<=" in aqs, aqs
