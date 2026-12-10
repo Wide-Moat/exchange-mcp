@@ -214,6 +214,29 @@ MUTATIONS = [
         "tests/unit/test_oauth.py",
     ),
     (
+        "an ended session reaches the refusal that names the next step",
+        "oauth/provider.py",
+        [
+            (
+                "            return RefreshToken(token=refresh_token, client_id=client.client_id, "
+                "scopes=[], expires_at=None)\n",
+                "            return None\n",
+            )
+        ],
+        "tests/unit/test_refresh_refusal.py",
+    ),
+    (
+        "a refresh token belongs to its client",
+        "oauth/provider.py",
+        [
+            (
+                '        if p["client_id"] != client.client_id:\n            # Opens, but',
+                "        if False:\n            # Opens, but",
+            )
+        ],
+        "tests/unit/test_refresh_refusal.py",
+    ),
+    (
         "redirect URIs are https or loopback",
         "oauth/provider.py",
         [("if not redirect_allowed(str(uri)):", "if False:")],

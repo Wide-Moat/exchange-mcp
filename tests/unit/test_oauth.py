@@ -69,7 +69,7 @@ async def test_an_altered_token_is_refused():
     bad = tok.access_token[:-3] + ("AAA" if not tok.access_token.endswith("AAA") else "BBB")
     assert await p.load_access_token(bad) is None
     assert await p.load_access_token(tok.refresh_token) is None  # a refresh token is not an access token
-    assert await p.load_refresh_token(c, tok.access_token) is None
+    await _session_over(p, c, tok.access_token)  # an access token is not a refresh token
 
 
 async def test_a_token_of_a_retired_key_is_refused():
@@ -89,7 +89,7 @@ async def test_tokens_expire():
     assert await p.load_access_token(tok.access_token) is None
     assert await p.load_refresh_token(c, tok.refresh_token) is not None
     now[0] += 12 * 3600
-    assert await p.load_refresh_token(c, tok.refresh_token) is None
+    await _session_over(p, c, tok.refresh_token)
 
 
 async def test_a_code_belongs_to_its_client():
@@ -174,18 +174,21 @@ async def test_a_session_left_idle_past_the_limit_ends_and_says_where_to_sign_in
     now[0] += 11 * 3600
     tok = await _refresh(p, c, tok)
     now[0] += 12 * 3600 + 60  # twelve hours and a minute without a refresh
-    assert await p.load_refresh_token(c, tok.refresh_token) is None
+    # Through load_refresh_token, as the SDK's token handler calls it: a None there would make the SDK answer
+    # "refresh token does not exist" and never reach the description (test_refresh_refusal.py).
+    e = await _session_over(p, c, tok.refresh_token)
+    assert "https://mcp.example.com/signin" in e.error_description
+
+
+async def _session_over(p, c, token) -> TokenError:
+    """The token is refused, as the token handler sees it: loaded, then exchanged, and the refusal says
+    where to sign in again."""
+    rt = await p.load_refresh_token(c, token)
+    assert rt is not None, "a None makes the SDK answer for us, without the next step"
     with pytest.raises(TokenError) as e:
-        await p.exchange_refresh_token(c, _expired(tok.refresh_token, c), [])
-    assert "sign in again" in e.value.error_description and "https://mcp.example.com/signin" in (
-        e.value.error_description
-    )
-
-
-def _expired(token, c):
-    from mcp.server.auth.provider import RefreshToken
-
-    return RefreshToken(token=token, client_id=c.client_id, scopes=[], expires_at=0)
+        await p.exchange_refresh_token(c, rt, [])
+    assert e.value.error == "invalid_grant" and "sign in again" in e.value.error_description
+    return e.value
 
 
 async def test_the_session_ends_at_its_ceiling_however_busy():
@@ -213,7 +216,8 @@ async def test_no_token_outlives_the_ceiling():
     tok = await _refresh(p, c, tok)
     assert tok.expires_in == 3600  # thirteen hours from sign-in, exactly
     now[0] += 3600 + 1
-    assert await p.load_refresh_token(c, tok.refresh_token) is None
+    assert await p.sealer.open("refresh", tok.refresh_token) is None  # the token itself is dead
+    await _session_over(p, c, tok.refresh_token)
 
 
 async def test_without_a_ceiling_a_working_session_does_not_end():
@@ -237,7 +241,7 @@ async def test_the_ceiling_counts_from_sign_in_not_from_redemption():
     now[0] += 11 * 3600
     tok = await _refresh(p, c, tok)
     now[0] += 2 * 3600 - 290 + 1  # a second past twenty-four hours after the sign-in itself
-    assert await p.load_refresh_token(c, tok.refresh_token) is None
+    await _session_over(p, c, tok.refresh_token)
 
 
 async def test_a_payload_too_large_to_open_is_not_sealed():
