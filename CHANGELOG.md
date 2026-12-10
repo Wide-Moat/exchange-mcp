@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3
+
+| Area | Changed |
+|---|---|
+| Search with dates | `list_messages` with `query` or `sender` and `since` or `until` found nothing, and so did the second page of any search in 0.2.2: the date travelled as `received<=2026-12-11`, which Exchange 2016 accepts and matches with nothing. Measured on a live mailbox: the term needs the colon, `received:<=2026-12-11`, and then matches whole days, both ends included |
+
 ## 0.2.2
 
 | Area | Changed |

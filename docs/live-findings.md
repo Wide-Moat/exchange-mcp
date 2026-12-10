@@ -18,6 +18,7 @@ answers in the measured shape. No host, address or person of the installation go
 | `SetUserOofSettings` without `InternalReply` and `ExternalReply` | 2016 CU23 | `ErrorInvalidUserOofSettings`: both are required in every request; turning the reply off sends the saved texts back | tests/unit/test_review_fixes.py::test_turning_the_automatic_reply_off_keeps_its_texts |
 | NTLM legs of parallel calls on one shared connection pool | 2016 CU23, two front ends | 14 of 30 parallel calls answered 401 ("sign in again"); one connection per NTLM call: 0 of 30 | tests/unit/test_ews.py::test_ntlm_calls_run_on_a_client_of_their_own |
 | NTLM handshake right after the server restarted | 2016 CU23 | 3 calls in a row failed before any challenge arrived, then calls went through unchanged; 8 later handshakes probed one by one were all clean. The step and status were not logged then, so the cause is not known | tests/unit/test_ews.py::test_a_failed_ntlm_handshake_is_tried_once_more_and_then_succeeds |
+| AQS date terms in `QueryString` (QA run 7) | 2016 CU23 | `received<=2026-12-11` and `received>=…` match nothing at all, silently; `received:<=2026-12-11` and `received:>=2026-12-01` match whole local days, both ends included (34 + 8 = 42 of 42); `received:2026-12-01..2026-12-11` works; dates as `11.12.2026` match nothing | tests/unit/test_paging.py::test_a_search_with_dates_finds_mail_on_exchange_2016 |
 | `GetItem` of an occurrence of a series | 2016 CU23 | no `Recurrence` on the occurrence; the master (`RecurringMasterItemId`) has it | tests/unit/test_calendar.py::test_an_occurrence_describes_its_series |
 | `ResolveNames` over Contacts for a contact with several addresses | 2016 CU23 | one resolution per address, each named by that address | tests/unit/test_people.py::test_a_contact_with_three_addresses_is_one_row_with_its_name |
 | `ItemShape/MaximumBodySize` | 2016 CU23 | counted in characters, not kilobytes: 64 returned 64 characters of HTML | tests/unit/test_qa_mail.py::test_a_preview_is_built_from_the_body_without_hidden_text |
@@ -45,6 +46,6 @@ answers in the measured shape. No host, address or person of the installation go
 | `CreateItem` with `ReplyToItem` and `SaveOnly` returns the new draft's `ItemId` | `ews/mail.py::create_response` refuses otherwise |
 | Refresh-token exchange on the live server | the probe refreshes its saved token on the next run |
 | `item:Preview` and `item:Flag` are accepted in `FindItem` on 2016 | `ews/mail.py::LIST_FIELDS` |
-| AQS `from:` and `received>=` work in `QueryString` | `tools/mail.py::list_messages` |
+| AQS `from:` works in `QueryString` | `tools/mail.py::list_messages` |
 | `GetMailTips` answers for internal and external recipients | the draft preview |
 | `ErrorServerBusy` carries `BackOffMilliseconds` as `t:Value Name=...` | `ews/client.py::_backoff` |
