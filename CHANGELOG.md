@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.4
+
+| Area | Changed |
+|---|---|
+| Session end | a session that ended by the idle limit was refused with the MCP SDK's own "refresh token does not exist", not the description that names the next step: the expired token did not open, `load_refresh_token` answered None, and the SDK replied without calling `exchange_refresh_token`. 0.2.2 said a refused refresh names the next step; that held only at the ceiling. Now an idle end, a damaged token and a retired key answer `invalid_grant` with "…; sign in again: connect Exchange again from your AI app (<public URL>/signin)". Another client's refresh token is still refused as unknown. Measured with stock Open WebUI 0.12.3 and a 1-hour idle limit |
+
 ## 0.2.3
 
 | Area | Changed |

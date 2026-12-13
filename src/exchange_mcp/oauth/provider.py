@@ -229,7 +229,15 @@ class Provider:
 
     async def load_refresh_token(self, client: OAuthClientInformationFull, refresh_token: str) -> RefreshToken | None:
         p = await self.sealer.open("refresh", refresh_token)
-        if p is None or p["client_id"] != client.client_id:
+        if p is None:
+            # Past its time (the idle limit), damaged, or sealed with a retired key: the session is over. Answering
+            # None makes the SDK's token handler reply "refresh token does not exist" itself and never call
+            # exchange_refresh_token, whose description names the next step; so the end people meet most, an
+            # idle one, told the client nothing (tests/unit/test_refresh_refusal.py). A token nobody can open is
+            # handed on as it is; exchange_refresh_token opens it again, fails, and refuses with that description.
+            return RefreshToken(token=refresh_token, client_id=client.client_id, scopes=[], expires_at=None)
+        if p["client_id"] != client.client_id:
+            # Opens, but another client's: says nothing about this client's session.
             metrics.auth_refused("invalid_grant")
             return None
         return RefreshToken(
