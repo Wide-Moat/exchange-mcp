@@ -175,7 +175,7 @@ Upstream: `SetUserOofSettings` for the person's own address only.
 | `mark_all_read` without `folder` | tests/unit/test_read_receipts_and_links.py::test_marking_a_whole_folder_read_needs_the_folder |
 | `mark_all_read` with ids | tests/unit/test_read_receipts_and_links.py::test_marking_a_whole_folder_read_takes_no_ids |
 | a change to a message that would send a read receipt | tests/unit/test_read_receipts_and_links.py::test_no_change_to_a_message_sends_a_read_receipt |
-| a `link` that is not an http(s) address | tests/unit/test_read_receipts_and_links.py::test_only_a_web_address_is_passed_on_as_a_link |
+| a `link` that is not an https address | tests/unit/test_read_receipts_and_links.py::test_only_a_web_address_is_passed_on_as_a_link |
 | an automatic reply turned on without `user_confirmed` | tests/unit/test_mail.py::test_turning_on_an_automatic_reply_needs_confirmation |
 | an automatic reply whose `end` is before its `start` | tests/unit/test_mail.py::test_an_automatic_reply_ending_before_it_starts_is_refused |
 | a body read for the model that keeps hidden text | tests/unit/test_html.py::test_hidden_text_is_dropped_when_read |

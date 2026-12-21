@@ -124,11 +124,17 @@ async def test_a_listed_message_carries_its_outlook_on_the_web_link(rt, ews, inv
 
 @pytest.mark.parametrize(
     "value",
-    ["?ae=Item&a=Open&t=IPM.Note&id=RgAAAA", "javascript:alert(1)", "ftp://mail.corp.example/x", ""],
+    [
+        "?ae=Item&a=Open&t=IPM.Note&id=RgAAAA",
+        "javascript:alert(1)",
+        "ftp://mail.corp.example/x",
+        "http://mail.corp.example/owa/?ItemID=x",
+        "",
+    ],
 )
 async def test_only_a_web_address_is_passed_on_as_a_link(rt, ews, invoke, value):
-    """Exchange 2010 answered a bare query string; anything that is not an http(s) address is left out
-    rather than handed to a person to click."""
+    """Exchange 2010 answered a bare query string, and an http:// OWA would send the session cookie in
+    clear; anything that is not an https address is left out rather than handed to a person to click."""
     ews.on("FindItem", _listing(value)).on("GetItem", BODIES)
     r = await invoke("list_messages")
     assert not r.is_error, r.text

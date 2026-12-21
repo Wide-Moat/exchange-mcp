@@ -43,9 +43,9 @@ MUTATIONS = [
         "tests/unit/test_read_receipts_and_links.py",
     ),
     (
-        "only an http(s) address becomes a link",
+        "only an https address becomes a link",
         "ews/common.py",
-        [('return value if value.lower().startswith(("https://", "http://")) else ""', "return value")],
+        [('return value if value.lower().startswith("https://") else ""', "return value")],
         "tests/unit/test_read_receipts_and_links.py",
     ),
     ("the bucket", "core/guard.py", [("        if not taken:\n", "        if False:\n")], "tests/unit/test_core.py"),

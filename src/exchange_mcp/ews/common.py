@@ -41,9 +41,10 @@ LINK_FIELD = "item:WebClientReadFormQueryString"
 
 def web_link(el: etree._Element) -> str:
     """The item's Outlook on the web address, or "" when Exchange gave none or something that is not an
-    http(s) address: Exchange 2010 answered a bare query string, and nothing else is handed on to click."""
+    https address: Exchange 2010 answered a bare query string, and an http:// OWA would carry the person's
+    session cookie in clear when they click. Nothing else is handed on to click."""
     value = text(el, "t:WebClientReadFormQueryString").strip()
-    return value if value.lower().startswith(("https://", "http://")) else ""
+    return value if value.lower().startswith("https://") else ""
 
 
 def _children(el):
