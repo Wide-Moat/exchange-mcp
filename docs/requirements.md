@@ -108,14 +108,18 @@ moves it under `parent`. Well-known folders cannot be renamed or moved. Upstream
 Moves a folder the person created, with everything in it, to Deleted Items. Upstream: `DeleteFolder
 DeleteType=MoveToDeletedItems`.
 
-### `update_messages(ids, action, folder?, categories?)`
-`action`: `move`, `mark_read`, `mark_unread`, `flag`, `unflag`, `complete`, `categorize`,
+### `update_messages(action, ids?, folder?, categories?, user_confirmed?)`
+`action`: `move`, `mark_read`, `mark_unread`, `mark_all_read`, `flag`, `unflag`, `complete`, `categorize`,
 `uncategorize`, `delete` (to Deleted Items; `move` brings them back). Up to 25 ids per call.
+`mark_all_read` takes `folder` and no ids, and only with `user_confirmed=true`: every message in that
+folder becomes read in one request, and Exchange keeps no list of what was unread, so it cannot be
+undone. No change here ever sends a read receipt (`SuppressReadReceipts`): the agent marking mail is not
+the person reading it.
 Answers per message: `done` (`id`, and `new_id` after a move, because a move retires the old id),
 `failed` (`id`, `reason`: `bad_id`, `not_found`, `busy`, ...) and `next`. A call where nothing
 happened is an error.
-Upstream: `MoveItem`, `UpdateItem` (`IsRead`, `Flag`, `Categories`), `DeleteItem
-DeleteType=MoveToDeletedItems`.
+Upstream: `MoveItem`, `UpdateItem SuppressReadReceipts=true` (`IsRead`, `Flag`, `Categories`),
+`MarkAllItemsAsRead` (`SuppressReadReceipts=true`, one folder), `DeleteItem DeleteType=MoveToDeletedItems`.
 
 ### `save_draft(id?, mode=new, message?, to, cc, bcc, subject?, body?, body_upload?, html?, attach, importance?)`
 `mode`: `new`, `reply`, `reply_all`, `forward` (the last three need `message`). Short text goes in
@@ -167,6 +171,11 @@ Upstream: `SetUserOofSettings` for the person's own address only.
 | renaming, moving or deleting a well-known folder | tests/unit/test_mail.py::test_well_known_folders_stay |
 | `delete_mail_folder` without `user_confirmed` | tests/unit/test_mail.py::test_deleting_a_folder_needs_confirmation |
 | more than 25 ids in `update_messages` | tests/unit/test_mail.py::test_more_than_twenty_five_ids_is_refused |
+| `mark_all_read` without `user_confirmed` | tests/unit/test_read_receipts_and_links.py::test_marking_a_whole_folder_read_needs_confirmation |
+| `mark_all_read` without `folder` | tests/unit/test_read_receipts_and_links.py::test_marking_a_whole_folder_read_needs_the_folder |
+| `mark_all_read` with ids | tests/unit/test_read_receipts_and_links.py::test_marking_a_whole_folder_read_takes_no_ids |
+| a change to a message that would send a read receipt | tests/unit/test_read_receipts_and_links.py::test_no_change_to_a_message_sends_a_read_receipt |
+| a `link` that is not an https address | tests/unit/test_read_receipts_and_links.py::test_only_a_web_address_is_passed_on_as_a_link |
 | an automatic reply turned on without `user_confirmed` | tests/unit/test_mail.py::test_turning_on_an_automatic_reply_needs_confirmation |
 | an automatic reply whose `end` is before its `start` | tests/unit/test_mail.py::test_an_automatic_reply_ending_before_it_starts_is_refused |
 | a body read for the model that keeps hidden text | tests/unit/test_html.py::test_hidden_text_is_dropped_when_read |

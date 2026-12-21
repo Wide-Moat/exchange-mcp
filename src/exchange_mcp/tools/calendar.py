@@ -78,6 +78,7 @@ def _row(ev: ec.Event, me: str, tz) -> dict[str, Any]:
             "private": ev.private,
             "cancelled": ev.cancelled,
             "show_as": ev.show_as.lower() if ev.show_as != "Busy" else None,
+            "link": ev.link,
         }
     )
 

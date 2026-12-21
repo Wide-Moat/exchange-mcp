@@ -31,6 +31,7 @@ def _row(t: et.Task, tz) -> dict[str, Any]:
             "percent_complete": t.percent or None,
             "completed": local(t.completed, tz),
             "reminder": local(t.reminder, tz),
+            "link": t.link,
         }
     )
 

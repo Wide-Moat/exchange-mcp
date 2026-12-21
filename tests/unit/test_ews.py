@@ -40,7 +40,8 @@ FORBIDDEN_OPS = {
     "FindMailboxStatisticsByKeywords",
     "SearchMailboxes",
     "PlayOnPhone",
-    "MarkAllItemsAsRead",
+    # MarkAllItemsAsRead left this list in 0.2.5 by the owner's decision: update_messages mark_all_read,
+    # one folder, only with user_confirmed=true (docs/requirements.md).
 }
 
 

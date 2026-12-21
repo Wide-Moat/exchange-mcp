@@ -11,6 +11,7 @@ from lxml import etree
 
 from exchange_mcp.core.errors import ExchangeError, invalid
 from exchange_mcp.ews.client import Ews
+from exchange_mcp.ews.common import LINK_FIELD, web_link
 from exchange_mcp.ews.soap import M, T, find, findall, text
 
 GROUP_KINDS = frozenset({"PublicDL", "PrivateDL", "GroupMailbox"})
@@ -46,6 +47,7 @@ class Found:
     room_list: str = ""
     kind: str = "Mailbox"  # the EWS MailboxType
     alias: str = ""
+    link: str = ""
 
 
 def _ok(response: etree._Element) -> None:
@@ -170,6 +172,7 @@ async def contact_details(ews: Ews, items: list[str]) -> dict[str, dict[str, str
                             "contacts:JobTitle",
                             "contacts:Department",
                             "contacts:CompanyName",
+                            LINK_FIELD,
                         )
                     ),
                     # Phone numbers are an indexed property: asked for as a whole they come back empty (QA D12,
@@ -192,6 +195,7 @@ async def contact_details(ews: Ews, items: list[str]) -> dict[str, dict[str, str
                 "department": text(el, "t:Department"),
                 "company": text(el, "t:CompanyName"),
                 "phone": _phone(el),
+                "link": web_link(el),
             }
     return out
 

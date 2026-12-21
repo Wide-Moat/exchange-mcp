@@ -24,6 +24,30 @@ MUTATIONS = [
         [("if user_confirmed is not True:", "if False:")],
         "tests/unit/test_core.py",
     ),
+    (
+        "marking a whole folder read asks for the person's word",
+        "tools/mail.py",
+        [('c.rt.guard.confirmed(kind="mark_all", user_confirmed=user_confirmed, target=folder)', "pass")],
+        "tests/unit/test_read_receipts_and_links.py",
+    ),
+    (
+        "no change to a message sends a read receipt",
+        "ews/mail.py",
+        [('            SuppressReadReceipts="true",\n', "")],
+        "tests/unit/test_read_receipts_and_links.py",
+    ),
+    (
+        "marking a whole folder read sends no read receipt",
+        "ews/mail.py",
+        [('            M.SuppressReadReceipts("true"),\n', "")],
+        "tests/unit/test_read_receipts_and_links.py",
+    ),
+    (
+        "only an https address becomes a link",
+        "ews/common.py",
+        [('return value if value.lower().startswith("https://") else ""', "return value")],
+        "tests/unit/test_read_receipts_and_links.py",
+    ),
     ("the bucket", "core/guard.py", [("        if not taken:\n", "        if False:\n")], "tests/unit/test_core.py"),
     (
         "the in-process bucket runs out",

@@ -21,6 +21,7 @@ UNDONE = {
     "cancel": "The meeting was not cancelled.",
     "auto_reply": "The automatic reply was not changed.",
     "folder": "Nothing was deleted.",
+    "mark_all": "Nothing was marked.",
 }
 RATE_THEN = {"mail": "Nothing was sent and the draft is kept: call send_draft again later; do not save it again."}
 
@@ -55,6 +56,8 @@ class Guard:
             metrics.guard_refused("confirm")
             if kind == "folder":  # nobody else sees it: the reason to ask is what it takes with it (QA D17)
                 raise ExchangeError("confirm_delete", target=target)
+            if kind == "mark_all":  # nobody else sees it either: the reason to ask is that it cannot be undone
+                raise ExchangeError("confirm_mark_all", target=target)
             raise ExchangeError("confirm", target=target, outcome=UNDONE.get(kind, "Nothing was done."))
 
     async def check(
