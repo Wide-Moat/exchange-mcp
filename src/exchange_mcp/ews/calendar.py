@@ -14,7 +14,7 @@ from lxml import etree
 
 from exchange_mcp.core.errors import ExchangeError
 from exchange_mcp.ews.client import Ews
-from exchange_mcp.ews.common import mailbox
+from exchange_mcp.ews.common import LINK_FIELD, mailbox, web_link
 from exchange_mcp.ews.soap import M, T, find, findall, flag, text
 
 LIST_FIELDS = (
@@ -33,6 +33,7 @@ LIST_FIELDS = (
     "calendar:IsMeeting",
     "calendar:IsCancelled",
     "calendar:JoinOnlineMeetingUrl",
+    LINK_FIELD,
 )
 
 DETAIL_FIELDS = (
@@ -112,6 +113,7 @@ class Event:
     recurrence: str = ""
     reminder: int | None = None
     attachments: list[EventAttachment] = field(default_factory=list)
+    link: str = ""
 
     def organised_by(self, me: str) -> bool:
         """The person organises this event: Exchange says so, or the organiser's address is theirs."""
@@ -175,6 +177,7 @@ def _event(el: etree._Element) -> Event:
         recurrence=describe_recurrence(find(el, "t:Recurrence")),
         reminder=reminder,
         attachments=atts,
+        link=web_link(el),
     )
 
 

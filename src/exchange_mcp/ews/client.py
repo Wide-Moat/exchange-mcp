@@ -52,6 +52,7 @@ WRITES = frozenset(
     {
         "CreateItem",
         "UpdateItem",
+        "MarkAllItemsAsRead",
         "MoveItem",
         "DeleteItem",
         "SendItem",

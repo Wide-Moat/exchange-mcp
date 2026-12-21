@@ -29,6 +29,10 @@ MAX_ATTACHMENTS = 25
 MAX_LISTED = 25
 MAX_CATEGORIES = 25
 UNDO_DELETE = "list_messages folder=deleted, then update_messages action=move"
+UNDO_MARK_ALL = (
+    "none as a whole: Exchange does not say which were unread; update_messages action=mark_unread with ids "
+    "turns chosen messages back"
+)
 CHECKS_FAILED = "Exchange did not answer the recipient checks; the draft is saved."
 BODY_CHARS = 20_000
 THREAD_MAX = 10
@@ -122,6 +126,7 @@ async def _listing(addresses: _Addresses, m: em.Listing, tz, folder: str | None,
             "importance": m.importance.lower() if m.importance != "Normal" else None,
             "has_attachments": m.has_attachments,
             "conversation": m.conversation,
+            "link": m.link,
         }
     )
 
@@ -426,6 +431,7 @@ async def get_message(
             "draft": m.is_draft,
             "flag": m.flag.lower() if m.flag != "NotFlagged" else None,
             "categories": [x for x in (_name(k) for k in m.categories) if x],
+            "link": m.link,
         }
         if include_body:
             text = html_to_text(m.html)
@@ -520,17 +526,44 @@ async def delete_mail_folder(
 
 @tool(area="mail", title="Organise messages")
 async def update_messages(
-    ids: Annotated[list[str], Field(description="Message ids from list_messages, at most 25.")],
     action: Literal[
-        "move", "mark_read", "mark_unread", "flag", "unflag", "complete", "categorize", "uncategorize", "delete"
+        "move",
+        "mark_read",
+        "mark_unread",
+        "mark_all_read",
+        "flag",
+        "unflag",
+        "complete",
+        "categorize",
+        "uncategorize",
+        "delete",
     ],
-    folder: Annotated[str | None, Field(description="For move: the folder name or path.")] = None,
+    ids: Annotated[
+        list[str] | None, Field(description="Message ids from list_messages, at most 25; not with mark_all_read.")
+    ] = None,
+    folder: Annotated[
+        str | None, Field(description="For move: where to. For mark_all_read: the folder to mark, name or path.")
+    ] = None,
     categories: Annotated[list[str] | None, Field(description="For categorize or uncategorize.")] = None,
+    user_confirmed: Annotated[
+        bool, Field(description="For mark_all_read: true only after the person agreed to mark the whole folder.")
+    ] = False,
 ) -> dict[str, Any]:
     """Moves, marks read or unread, flags, completes, categorises or deletes messages. Call it when the
     person organises their mail. Delete moves messages to Deleted Items, and move brings them back; nothing
-    here deletes permanently. Up to 25 messages per call."""
+    here deletes permanently. Up to 25 messages per call. mark_all_read marks every message in one folder
+    read at once, only after the person confirmed: it cannot be undone, as Exchange keeps no list of what
+    was unread. No read receipt is ever sent."""
     async with call("update_messages") as c:
+        if action == "mark_all_read":
+            if ids:
+                raise invalid("mark_all_read takes a folder, not ids; mark_read takes ids. Nothing was marked.")
+            if not folder:
+                raise invalid("mark_all_read needs folder: the folder to mark. Nothing was marked.")
+            c.rt.guard.confirmed(kind="mark_all", user_confirmed=user_confirmed, target=folder)
+            fid = await resolve.folder(c.ews, folder)
+            await em.mark_all_read(c.ews, fid)
+            return {"action": action, "folder": folder, "undo": UNDO_MARK_ALL}
         if not ids:
             raise invalid("Give at least one message id.")
         if len(ids) > MAX_IDS:

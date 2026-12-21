@@ -34,6 +34,17 @@ DRAFT_PROPERTY_NAME = "ExchangeMcpDraft"
 # which rewrites the HTML and drops the attributes a marker inside the body would need.
 SIGNATURE_PROPERTY_NAME = "ExchangeMcpSignature"
 
+# The item's address in Outlook on the web, as Exchange itself writes it (2013 and later: a whole URL on the
+# organisation's OWA host). Asked for with every item a person may want to open themselves.
+LINK_FIELD = "item:WebClientReadFormQueryString"
+
+
+def web_link(el: etree._Element) -> str:
+    """The item's Outlook on the web address, or "" when Exchange gave none or something that is not an
+    http(s) address: Exchange 2010 answered a bare query string, and nothing else is handed on to click."""
+    value = text(el, "t:WebClientReadFormQueryString").strip()
+    return value if value.lower().startswith(("https://", "http://")) else ""
+
 
 def _children(el):
     return [] if el is None else list(el)

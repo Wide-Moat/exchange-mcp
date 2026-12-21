@@ -60,6 +60,11 @@ MESSAGES: dict[str, str] = {
         "This moves the folder{target} and everything in it to Deleted Items. Ask the person to confirm, then call "
         "again with user_confirmed=true. Nothing was deleted."
     ),
+    "confirm_mark_all": (
+        "This marks every message in the folder{target} as read, and Exchange keeps no list of which were "
+        "unread, so it cannot be undone. Ask the person to confirm, then call again with user_confirmed=true. "
+        "Nothing was marked."
+    ),
     "too_many": "At most {limit} {what} per action; this has {count}. Nothing was done.",
     "rate": (
         "Too many actions that other people see, in a short time. The allowance is the person's: {capacity} "
@@ -90,7 +95,7 @@ def _sentence_params(key: str, params: dict[str, Any]) -> dict[str, Any]:
     if key == "confirm":
         out.setdefault("outcome", "Nothing was sent.")
         out["target"] = f" ({out['target']})" if out.get("target") else ""
-    if key == "confirm_delete":
+    if key in ("confirm_delete", "confirm_mark_all"):
         out["target"] = f" ({out['target']})" if out.get("target") else ""
     if key in ("forbidden", "failed"):
         out.setdefault("outcome", "Nothing was changed.")

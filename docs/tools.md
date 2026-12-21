@@ -64,9 +64,9 @@ Sends a draft this connector saved, exactly as saved, and files it in Sent Items
 
 ### `update_messages`: Organise messages
 
-writes · 288 tokens
+writes · 399 tokens
 
-Moves, marks read or unread, flags, completes, categorises or deletes messages. Call it when the person organises their mail. Delete moves messages to Deleted Items, and move brings them back; nothing here deletes permanently. Up to 25 messages per call.
+Moves, marks read or unread, flags, completes, categorises or deletes messages. Call it when the person organises their mail. Delete moves messages to Deleted Items, and move brings them back; nothing here deletes permanently. Up to 25 messages per call. mark_all_read marks every message in one folder read at once, only after the person confirmed: it cannot be undone, as Exchange keeps no list of what was unread. No read receipt is ever sent.
 
 ## calendar
 

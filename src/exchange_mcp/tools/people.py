@@ -28,6 +28,7 @@ def _row(f: ep.Found) -> dict[str, Any]:
             "company": name(f.company),
             "phone": name(f.phone),
             "room_list": name(f.room_list),
+            "link": f.link,
         }
     )
 

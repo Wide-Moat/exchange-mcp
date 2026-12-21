@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.5
+
+| Area | Changed |
+|---|---|
+| Read receipts | marking messages read sent the read receipt a sender had asked for: `UpdateItem` left `SuppressReadReceipts` at Exchange's default, false. Every change `update_messages` makes (read state, flags, categories) now says true; the agent marking mail is not the person reading it. Other `UpdateItem` calls (drafts, events, contacts, tasks) never change read state |
+| Mark a folder read | `update_messages action=mark_all_read folder=<folder> user_confirmed=true`: every message in one folder read in one `MarkAllItemsAsRead`, no read receipts. Without the person's word it is refused and nothing is marked, because Exchange keeps no list of what was unread and it cannot be undone. `MarkAllItemsAsRead` leaves the list of forbidden operations, by the owner's decision; `ids` is optional for this action only |
+| Links | messages (`list_messages`, `get_message`, threads), events (`list_events`, `get_event`), tasks (`list_tasks`) and personal contacts (`list_people source=contacts`) carry `link`: the item in Outlook on the web, as Exchange writes it (`WebClientReadFormQueryString`), so a person can open it and answer themselves. Only an http(s) address is passed on |
+
 ## 0.2.4
 
 | Area | Changed |

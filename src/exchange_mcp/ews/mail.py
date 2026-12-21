@@ -15,6 +15,7 @@ from exchange_mcp.ews.client import Ews, outcome
 from exchange_mcp.ews.common import (
     DRAFT_PROPERTY_NAME,
     DRAFT_PROPERTY_SET,
+    LINK_FIELD,
     SIGNATURE_PROPERTY_NAME,
     Page,
     draft_marker,
@@ -26,6 +27,7 @@ from exchange_mcp.ews.common import (
     paged_view,
     signature_marker,
     signature_marker_uri,
+    web_link,
 )
 from exchange_mcp.ews.soap import M, T, find, findall, flag, text
 
@@ -43,6 +45,7 @@ LIST_FIELDS = (
     "item:ParentFolderId",
     "message:From",
     "message:IsRead",
+    LINK_FIELD,
 )
 
 
@@ -111,6 +114,7 @@ class Listing:
     folder: str
     sender_smtp: str = ""
     html: str = ""
+    link: str = ""
 
 
 def _listing(el: etree._Element) -> Listing:
@@ -129,6 +133,7 @@ def _listing(el: etree._Element) -> Listing:
         folder=(find(el, "t:ParentFolderId").get("Id") if find(el, "t:ParentFolderId") is not None else ""),
         sender_smtp=_from_smtp(el),
         html=text(el, "t:Body"),
+        link=web_link(el),
     )
 
 
@@ -266,6 +271,7 @@ class Message:
     sender_smtp: str = ""
     size: int = 0
     signed: bool = False  # saved with the person's signature (SIGNATURE_PROPERTY_NAME is "1")
+    link: str = ""
 
 
 def _recipients(el: etree._Element, path: str) -> list[dict[str, str]]:
@@ -322,6 +328,7 @@ def _message(el: etree._Element) -> Message:
         sender_smtp=_from_smtp(el),
         size=int(text(el, "t:Size")) if text(el, "t:Size").isdigit() else 0,
         signed=marked(SIGNATURE_PROPERTY_NAME),
+        link=web_link(el),
     )
 
 
@@ -342,6 +349,7 @@ async def get_message(ews: Ews, item: str, *, body: bool = True) -> Message:
         "message:CcRecipients",
         "message:BccRecipients",
         "message:IsRead",
+        LINK_FIELD,
     ]
     if body:
         uris.append("item:Body")
@@ -448,13 +456,31 @@ async def delete_each(ews: Ews, ids: list[str]) -> list[Each]:
 
 async def set_fields(ews: Ews, ids: list[str], updates: list[etree._Element]) -> list[Each]:
     """Set fields on items the person owns. AlwaysOverwrite: flags, read state and categories carry no
-    content another writer could lose."""
+    content another writer could lose. SuppressReadReceipts: Exchange otherwise sends the read receipt a
+    sender asked for when a message turns read, and the agent marking mail is not the person reading it."""
     changes = [T.ItemChange(T.ItemId(Id=i), T.Updates(*[_copy(u) for u in updates])) for i in ids]
     messages = await ews.call(
-        M.UpdateItem(M.ItemChanges(*changes), ConflictResolution="AlwaysOverwrite", MessageDisposition="SaveOnly"),
+        M.UpdateItem(
+            M.ItemChanges(*changes),
+            ConflictResolution="AlwaysOverwrite",
+            MessageDisposition="SaveOnly",
+            SuppressReadReceipts="true",
+        ),
         per_item=True,
     )
     return _each(ids, messages)
+
+
+async def mark_all_read(ews: Ews, folder: str) -> None:
+    """Every message in one folder becomes read, in one request (Exchange 2013 and later). No read receipt
+    leaves, and Exchange says nothing about which messages changed, so there is nothing to undo it with."""
+    await ews.call(
+        M.MarkAllItemsAsRead(
+            M.ReadFlag("true"),
+            M.SuppressReadReceipts("true"),
+            M.FolderIds(folder_id(folder)),
+        )
+    )
 
 
 def _copy(el: etree._Element) -> etree._Element:

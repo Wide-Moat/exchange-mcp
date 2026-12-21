@@ -11,7 +11,7 @@ from lxml import etree
 
 from exchange_mcp.core.errors import ExchangeError, invalid
 from exchange_mcp.ews.client import Ews
-from exchange_mcp.ews.common import Page, page_of, paged_view
+from exchange_mcp.ews.common import LINK_FIELD, Page, page_of, paged_view, web_link
 from exchange_mcp.ews.soap import M, T, findall, flag, text
 
 STATUS = {
@@ -33,6 +33,7 @@ LIST_FIELDS = (
     "task:Status",
     "task:PercentComplete",
     "task:CompleteDate",
+    LINK_FIELD,
 )
 
 
@@ -47,6 +48,7 @@ class Task:
     percent: int
     completed: str
     reminder: str
+    link: str = ""
 
 
 def _task(el: etree._Element) -> Task:
@@ -61,6 +63,7 @@ def _task(el: etree._Element) -> Task:
         percent=int(pct) if pct.isdigit() else 0,
         completed=text(el, "t:CompleteDate"),
         reminder=text(el, "t:ReminderDueBy") if flag(el, "t:ReminderIsSet") else "",
+        link=web_link(el),
     )
 
 
