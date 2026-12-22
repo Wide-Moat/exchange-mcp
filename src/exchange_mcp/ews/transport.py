@@ -82,6 +82,12 @@ class Ntlm(httpx.Auth):
         response = yield self._empty(request)
         if response.status_code != 401:
             raise HandshakeFailed("NtlmNotChallenged", response.status_code)
+        offered = response.headers.get("www-authenticate", "").lower()
+        # Patch basic authentication support
+        if "ntlm" not in offered and "basic " in offered:
+            request.headers["Connection"] = "close"
+            yield from httpx.BasicAuth(self._login, self._password).auth_flow(request)
+            return
         cert = _peer_certificate(response)
         bindings = (
             GssChannelBindings(application_data=b"tls-server-end-point:" + _end_point_hash(cert)) if cert else None
