@@ -81,7 +81,7 @@ def test_product_code_names_no_installation():
         if path.name == "test_purity_check.py":
             continue  # its fixtures are leaks on purpose: the gate must reject them
         # the product's own public repositories, image, chart and project page may be named; any other path is a finding
-        own = r"(?:github\.com|ghcr\.io)/wide-moat/[a-z0-9/-]+|widemoat\.ai/open-source/[a-z0-9-]+"
+        own = r"(?:github\.com|ghcr\.io)/wide-moat/[a-z0-9/-]+|(?<![a-z0-9.@-])widemoat\.ai/open-source/[a-z0-9-]+"
         text = re.sub(own, "", path.read_text().lower())
         for host in re.findall(r"\b(?:[a-z0-9-]+\.)+(?:ru|com|net|org|io|ai)\b", text):
             if not host.endswith(allowed):

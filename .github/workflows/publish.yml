@@ -233,7 +233,8 @@ jobs:
             || { echo "server.json is not ${v}"; exit 1; }
           /tmp/mcp-publisher validate server.json
           /tmp/mcp-publisher login github-oidc
-          /tmp/mcp-publisher publish server.json
+          # a rerun after the listing went through is not a failure; the next step checks what is listed
+          /tmp/mcp-publisher publish --skip-existing server.json
       - name: the registry lists this version
         shell: bash
         run: |

@@ -41,6 +41,8 @@ def test_the_listed_settings_start_the_server():
     }
     env = {v["name"]: v.get("default") or given[v["name"]] for v in PACKAGE["environmentVariables"]}
     settings = Settings.from_env(env)
+    # Nothing is offered that needs settings the listing does not name (AD FS, a key file, Vault).
+    assert all(v.get("choices", [v.get("default")]) == [v.get("default")] for v in PACKAGE["environmentVariables"])
     assert PACKAGE["transport"]["url"] == f"{settings.public_url}/mcp"
 
 

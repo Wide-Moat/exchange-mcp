@@ -40,29 +40,26 @@
         },
         {
           "name": "EXCHANGE_MCP_AUTH_MODE",
-          "description": "How people sign in: password (any Exchange with EWS) or adfs",
+          "description": "People sign in with their directory password on this server's own page. AD FS sign-in: docs/auth-modes.md",
           "isRequired": true,
           "default": "password",
           "choices": [
-            "password",
-            "adfs"
+            "password"
           ]
         },
         {
           "name": "EXCHANGE_MCP_PUBLIC_URL",
-          "description": "The address people reach the server at. Anything but localhost must be https",
+          "description": "The address of this server as the person's browser sees it",
           "isRequired": true,
           "default": "http://localhost:8000"
         },
         {
           "name": "EXCHANGE_MCP_KEY_PROVIDER",
-          "description": "Where the key that seals sessions lives. memory is for one person on one machine; use file or vault for a team",
+          "description": "The key that seals sessions lives in memory: one person, one machine, sign in again after a restart. For a team install the Helm chart",
           "isRequired": true,
           "default": "memory",
           "choices": [
-            "memory",
-            "file",
-            "vault"
+            "memory"
           ]
         }
       ]
