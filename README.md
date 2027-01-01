@@ -3,6 +3,8 @@
 An MCP server that gives an AI assistant one person's on-premises Exchange mailbox (mail,
 calendar, contacts, tasks) through Exchange Web Services, acting as that person with no further rights.
 
+Project page: [widemoat.ai/open-source/exchange](https://widemoat.ai/open-source/exchange)
+
 | Your mailbox lives in | Use |
 |---|---|
 | Exchange Server in your own data centre (2016, 2019, Subscription Edition) | **this server** (Exchange Web Services) |
