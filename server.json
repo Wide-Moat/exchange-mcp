@@ -1,0 +1,68 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Wide-Moat/exchange-mcp",
+  "title": "Exchange Server (on-premises)",
+  "description": "Self-hosted: mail, calendar, contacts and tasks in on-premises Exchange Server, through EWS.",
+  "version": "0.2.6",
+  "websiteUrl": "https://widemoat.ai/open-source/exchange",
+  "repository": {
+    "url": "https://github.com/Wide-Moat/exchange-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/wide-moat/exchange-mcp:0.2.6",
+      "runtimeHint": "docker",
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--publish",
+          "value": "127.0.0.1:8000:8000"
+        }
+      ],
+      "transport": {
+        "type": "streamable-http",
+        "url": "http://localhost:8000/mcp"
+      },
+      "environmentVariables": [
+        {
+          "name": "EXCHANGE_MCP_EWS_URL",
+          "description": "The EWS address of your Exchange Server, for example https://mail.corp.example/EWS/Exchange.asmx",
+          "isRequired": true,
+          "format": "string"
+        },
+        {
+          "name": "EXCHANGE_MCP_LOGIN_DOMAIN",
+          "description": "The UPN suffix people sign in with, for example corp.example",
+          "isRequired": true,
+          "format": "string"
+        },
+        {
+          "name": "EXCHANGE_MCP_AUTH_MODE",
+          "description": "People sign in with their directory password on this server's own page. AD FS sign-in: docs/auth-modes.md",
+          "isRequired": true,
+          "default": "password",
+          "choices": [
+            "password"
+          ]
+        },
+        {
+          "name": "EXCHANGE_MCP_PUBLIC_URL",
+          "description": "The address of this server as the person's browser sees it",
+          "isRequired": true,
+          "default": "http://localhost:8000"
+        },
+        {
+          "name": "EXCHANGE_MCP_KEY_PROVIDER",
+          "description": "The key that seals sessions lives in memory: one person, one machine, sign in again after a restart. For a team install the Helm chart",
+          "isRequired": true,
+          "default": "memory",
+          "choices": [
+            "memory"
+          ]
+        }
+      ]
+    }
+  ]
+}

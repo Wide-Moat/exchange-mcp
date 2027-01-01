@@ -14,6 +14,7 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/
 COPY --from=build /deps /opt/deps
 COPY --from=build /app /opt/app
 ENV PYTHONPATH=/opt/app:/opt/deps PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8000
+LABEL io.modelcontextprotocol.server.name="io.github.Wide-Moat/exchange-mcp"
 USER 10001
 EXPOSE 8000 9090
 ENTRYPOINT ["python", "-m", "exchange_mcp.app"]
