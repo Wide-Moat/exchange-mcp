@@ -1,0 +1,71 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Wide-Moat/exchange-mcp",
+  "title": "Exchange Server (on-premises)",
+  "description": "Self-hosted: mail, calendar, contacts and tasks in on-premises Exchange Server, through EWS.",
+  "version": "0.2.6",
+  "websiteUrl": "https://widemoat.ai/open-source/exchange",
+  "repository": {
+    "url": "https://github.com/Wide-Moat/exchange-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/wide-moat/exchange-mcp:0.2.6",
+      "runtimeHint": "docker",
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--publish",
+          "value": "127.0.0.1:8000:8000"
+        }
+      ],
+      "transport": {
+        "type": "streamable-http",
+        "url": "http://localhost:8000/mcp"
+      },
+      "environmentVariables": [
+        {
+          "name": "EXCHANGE_MCP_EWS_URL",
+          "description": "The EWS address of your Exchange Server, for example https://mail.corp.example/EWS/Exchange.asmx",
+          "isRequired": true,
+          "format": "string"
+        },
+        {
+          "name": "EXCHANGE_MCP_LOGIN_DOMAIN",
+          "description": "The UPN suffix people sign in with, for example corp.example",
+          "isRequired": true,
+          "format": "string"
+        },
+        {
+          "name": "EXCHANGE_MCP_AUTH_MODE",
+          "description": "How people sign in: password (any Exchange with EWS) or adfs",
+          "isRequired": true,
+          "default": "password",
+          "choices": [
+            "password",
+            "adfs"
+          ]
+        },
+        {
+          "name": "EXCHANGE_MCP_PUBLIC_URL",
+          "description": "The address people reach the server at. Anything but localhost must be https",
+          "isRequired": true,
+          "default": "http://localhost:8000"
+        },
+        {
+          "name": "EXCHANGE_MCP_KEY_PROVIDER",
+          "description": "Where the key that seals sessions lives. memory is for one person on one machine; use file or vault for a team",
+          "isRequired": true,
+          "default": "memory",
+          "choices": [
+            "memory",
+            "file",
+            "vault"
+          ]
+        }
+      ]
+    }
+  ]
+}

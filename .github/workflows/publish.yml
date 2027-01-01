@@ -197,3 +197,53 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file notes.md --verify-tag
+
+  # The listing in the public MCP Registry (registry.modelcontextprotocol.io): server.json, after the image
+  # it names was pushed. GitHub's own identity token proves the namespace; no secret is stored. The registry
+  # reads the image's io.modelcontextprotocol.server.name label and refuses a name that differs.
+  registry:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [image, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: install the pinned mcp-publisher
+        shell: bash
+        env:
+          PUBLISHER_VERSION: 1.8.69
+          PUBLISHER_SHA256: f750aaa8036cc1073286149f22e1d45a11bbc06b6854b64486d812d24e4217be
+        run: |
+          set -euo pipefail
+          base="https://github.com/modelcontextprotocol/registry/releases/download"
+          curl -fsSL --retry 3 --connect-timeout 20 --max-time 120 -o /tmp/publisher.tar.gz \
+            "${base}/v${PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${PUBLISHER_SHA256}  /tmp/publisher.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/publisher.tar.gz -C /tmp mcp-publisher
+      - name: publish server.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          v="${GITHUB_REF_NAME#v}"
+          jq -e --arg v "$v" --arg image "ghcr.io/wide-moat/exchange-mcp:$v" \
+            '.version == $v and .packages[0].identifier == $image' server.json >/dev/null \
+            || { echo "server.json is not ${v}"; exit 1; }
+          /tmp/mcp-publisher validate server.json
+          /tmp/mcp-publisher login github-oidc
+          /tmp/mcp-publisher publish server.json
+      - name: the registry lists this version
+        shell: bash
+        run: |
+          set -euo pipefail
+          v="${GITHUB_REF_NAME#v}"
+          name=$(jq -r '.name | @uri' server.json)
+          url="https://registry.modelcontextprotocol.io/v0/servers/${name}/versions/${v}"
+          for _ in 1 2 3 4 5 6; do
+            got=$(curl -fsS --max-time 20 "$url" | jq -r '.server.version' || true)
+            if [ "$got" = "$v" ]; then echo "listed: ${url}"; exit 0; fi
+            sleep 10
+          done
+          echo "the registry does not list ${v}"; exit 1

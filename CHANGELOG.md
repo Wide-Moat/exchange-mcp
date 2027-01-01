@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.6
+
+| Area | Changed |
+|---|---|
+| MCP Registry | the server is listed in the public MCP Registry as `io.github.Wide-Moat/exchange-mcp`: `server.json` describes the image and its settings, the image carries the matching label, and a release publishes the listing. The server's behaviour is unchanged |
+
 ## 0.2.5
 
 | Area | Changed |
